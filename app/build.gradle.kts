@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.navbridge.qkmxtr"
+    applicationId = "com.rj.navbridge.watch"
     minSdk = 24
     targetSdk = 37
     versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
@@ -97,6 +97,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
+  implementation(libs.huawei.wearengine)
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

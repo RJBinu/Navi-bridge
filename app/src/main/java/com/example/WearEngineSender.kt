@@ -1,0 +1,352 @@
+package com.example
+
+import android.app.Activity
+import android.content.Context
+import android.util.Log
+import com.huawei.wearengine.HiWear
+import com.huawei.wearengine.auth.AuthCallback
+import com.huawei.wearengine.auth.AuthClient
+import com.huawei.wearengine.auth.Permission
+import com.huawei.wearengine.device.DeviceClient
+import com.huawei.wearengine.p2p.Message
+import com.huawei.wearengine.p2p.P2pClient
+import com.huawei.wearengine.p2p.SendCallback
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+
+sealed interface WearConnectionStatus {
+    data object Idle : WearConnectionStatus
+    data object Checking : WearConnectionStatus
+    data class Connected(val deviceName: String, val model: String) : WearConnectionStatus
+    data class Disconnected(val reason: String) : WearConnectionStatus
+    data class PermissionPending(val message: String) : WearConnectionStatus
+}
+
+/**
+ * P2P sender helper that communicates with the Huawei Watch GT 6 companion app
+ * via Huawei Wear Engine SDK.
+ *
+ * Transmits compact JSON payloads containing:
+ * { etaTime, timeLeft, arrowSymbol, distance, street, buzz }
+ *
+ * Automatically handles Android 11+ provider visibility, Huawei Health authorization
+ * (`Permission.DEVICE_MANAGER`), and falls back safely when permissions are pending
+ * or no watch is currently paired.
+ */
+class WearEngineSender(private val context: Context) {
+
+    private val deviceClient: DeviceClient by lazy { HiWear.getDeviceClient(context) }
+    private val p2pClient: P2pClient by lazy { HiWear.getP2pClient(context) }
+    private val authClient: AuthClient by lazy { HiWear.getAuthClient(context) }
+
+    private val _status = MutableStateFlow<WearConnectionStatus>(WearConnectionStatus.Idle)
+    val status: StateFlow<WearConnectionStatus> = _status.asStateFlow()
+
+    private val _deviceManagerAuthorized = MutableStateFlow<Boolean?>(null)
+    val deviceManagerAuthorized: StateFlow<Boolean?> = _deviceManagerAuthorized.asStateFlow()
+
+    private val _lastSentPayload = MutableStateFlow<String?>(null)
+    val lastSentPayload: StateFlow<String?> = _lastSentPayload.asStateFlow()
+
+    /**
+     * Verifies Huawei Health's Wear Engine provider is visible and installed before invoking
+     * the Wear Engine SDK, avoiding ActivityThread / WearEngineClientInner errors on devices
+     * or emulators without Huawei Health.
+     */
+    fun isHuaweiHealthProviderAvailable(): Boolean {
+        return try {
+            context.packageManager.resolveContentProvider(HUAWEI_HEALTH_PROVIDER, 0) != null
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to resolve Huawei Health provider: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Requests Huawei Health user consent for [Permission.DEVICE_MANAGER] via [AuthClient].
+     * Once AppGallery Connect approves Wear Engine access, calling this lets Huawei Health
+     * prompt the user to authorize bonded device lookup and P2P communication.
+     */
+    fun requestWearPermission(
+        activity: Activity,
+        onResult: ((granted: Boolean, message: String) -> Unit)? = null
+    ) {
+        if (!isHuaweiHealthProviderAvailable()) {
+            _deviceManagerAuthorized.value = false
+            val msg = "Huawei Health app not installed or unavailable"
+            _status.value = WearConnectionStatus.Disconnected(msg)
+            onResult?.invoke(false, msg)
+            return
+        }
+
+        try {
+            val activityAuthClient = HiWear.getAuthClient(activity)
+            activityAuthClient.requestPermission(
+                object : AuthCallback {
+                    override fun onOk(permissions: Array<out Permission>?) {
+                        val granted = permissions?.any {
+                            it.name == Permission.DEVICE_MANAGER.name
+                        } ?: true
+                        _deviceManagerAuthorized.value = granted
+                        if (granted) {
+                            refreshDeviceStatus()
+                            onResult?.invoke(true, "Wear Engine authorized")
+                        } else {
+                            _status.value = WearConnectionStatus.PermissionPending(
+                                "DEVICE_MANAGER permission was not granted"
+                            )
+                            onResult?.invoke(false, "Permission not granted")
+                        }
+                    }
+
+                    override fun onCancel() {
+                        _deviceManagerAuthorized.value = false
+                        _status.value = WearConnectionStatus.PermissionPending(
+                            "Wear Engine authorization cancelled"
+                        )
+                        onResult?.invoke(false, "Authorization cancelled")
+                    }
+                },
+                Permission.DEVICE_MANAGER
+            ).addOnFailureListener { error ->
+                val errMsg = error.message.orEmpty().ifBlank {
+                    "Wear Engine authorization pending in AppGallery Connect"
+                }
+                _deviceManagerAuthorized.value = false
+                _status.value = WearConnectionStatus.PermissionPending(errMsg)
+                onResult?.invoke(false, errMsg)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Wear Engine auth request failed safely: ${e.message}")
+            val errMsg = e.message.orEmpty().ifBlank { "AppGallery Connect authorization pending" }
+            _deviceManagerAuthorized.value = false
+            _status.value = WearConnectionStatus.PermissionPending(errMsg)
+            onResult?.invoke(false, errMsg)
+        }
+    }
+
+    /**
+     * Checks DEVICE_MANAGER authorization and whether a Huawei Watch GT device is bonded
+     * and connected in Huawei Health.
+     */
+    fun refreshDeviceStatus(onResult: ((WearConnectionStatus) -> Unit)? = null) {
+        if (!isHuaweiHealthProviderAvailable()) {
+            _deviceManagerAuthorized.value = null
+            val unavailable = WearConnectionStatus.Disconnected(
+                "Huawei Health app not installed or unavailable"
+            )
+            _status.value = unavailable
+            onResult?.invoke(unavailable)
+            return
+        }
+
+        _status.value = WearConnectionStatus.Checking
+        try {
+            authClient.checkPermission(Permission.DEVICE_MANAGER)
+                .addOnSuccessListener { granted ->
+                    _deviceManagerAuthorized.value = granted == true
+                    if (granted == true) {
+                        queryBondedDevices(onResult)
+                    } else {
+                        val pending = WearConnectionStatus.PermissionPending(
+                            "Tap Authorize Watch to grant DEVICE_MANAGER in Huawei Health"
+                        )
+                        _status.value = pending
+                        onResult?.invoke(pending)
+                    }
+                }
+                .addOnFailureListener {
+                    // Fall back to querying bondedDevices directly in case checkPermission isn't supported yet.
+                    queryBondedDevices(onResult)
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Wear Engine check failed safely: ${e.message}")
+            val failStatus = WearConnectionStatus.PermissionPending(
+                "AppGallery Connect Wear Engine authorization pending"
+            )
+            _status.value = failStatus
+            onResult?.invoke(failStatus)
+        }
+    }
+
+    private fun queryBondedDevices(onResult: ((WearConnectionStatus) -> Unit)? = null) {
+        try {
+            deviceClient.bondedDevices
+                .addOnSuccessListener { devices ->
+                    val connectedWatch = devices?.firstOrNull { it.isConnected }
+                        ?: devices?.firstOrNull()
+
+                    val nextStatus = when {
+                        connectedWatch != null && connectedWatch.isConnected -> {
+                            WearConnectionStatus.Connected(
+                                deviceName = connectedWatch.name ?: "Huawei Watch",
+                                model = connectedWatch.model ?: "Watch GT"
+                            )
+                        }
+                        connectedWatch != null -> {
+                            WearConnectionStatus.Disconnected(
+                                "Watch paired (${connectedWatch.name}), but currently disconnected"
+                            )
+                        }
+                        else -> {
+                            WearConnectionStatus.Disconnected("No paired Huawei watch found in Huawei Health")
+                        }
+                    }
+                    _status.value = nextStatus
+                    onResult?.invoke(nextStatus)
+                }
+                .addOnFailureListener { error ->
+                    val msg = error.message.orEmpty()
+                    val nextStatus = if (msg.contains("auth", ignoreCase = true) ||
+                        msg.contains("permission", ignoreCase = true) ||
+                        msg.contains("scope", ignoreCase = true)
+                    ) {
+                        _deviceManagerAuthorized.value = false
+                        WearConnectionStatus.PermissionPending(
+                            "Wear Engine permissions pending approval in AppGallery Connect"
+                        )
+                    } else {
+                        WearConnectionStatus.Disconnected(msg.ifBlank { "Failed to query paired devices" })
+                    }
+                    _status.value = nextStatus
+                    onResult?.invoke(nextStatus)
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Wear Engine bondedDevices failed safely: ${e.message}")
+            val failStatus = WearConnectionStatus.PermissionPending(
+                "AppGallery Connect Wear Engine authorization pending"
+            )
+            _status.value = failStatus
+            onResult?.invoke(failStatus)
+        }
+    }
+
+    /**
+     * Sends the compact navigation payload to the Watch GT 6 companion app.
+     *
+     * @param cue The parsed navigation cue containing distance, arrow, street, and ETA.
+     * @param buzz True if the watch should vibrate for a new turn or milestone crossing.
+     * @param peerPkg Companion app package name on HarmonyOS (default: `com.rj.navbridge.watch`).
+     * @param peerFingerprint Signed watch `.hap` SHA-256 fingerprint from DevEco Studio.
+     * @param onComplete Result callback: (success: Boolean, message: String) -> Unit.
+     */
+    fun sendNavCue(
+        cue: ParsedNavCue,
+        buzz: Boolean,
+        peerPkg: String = BridgeConfig.DEFAULT_WATCH_PEER_PKG,
+        peerFingerprint: String = "",
+        onComplete: ((success: Boolean, message: String) -> Unit)? = null
+    ) {
+        val payloadObj: JSONObject = cue.toWearPayload(buzz = buzz)
+        sendRawPayload(
+            payloadString = payloadObj.toString(),
+            description = "NavBridge P2P Cue",
+            peerPkg = peerPkg,
+            peerFingerprint = peerFingerprint,
+            onComplete = onComplete
+        )
+    }
+
+    /**
+     * Notifies the Watch GT 6 companion app that active navigation has ended so it can clear the display.
+     */
+    fun sendNavEnded(
+        peerPkg: String = BridgeConfig.DEFAULT_WATCH_PEER_PKG,
+        peerFingerprint: String = "",
+        onComplete: ((success: Boolean, message: String) -> Unit)? = null
+    ) {
+        val payload = JSONObject().apply {
+            put("etaTime", "")
+            put("timeLeft", "")
+            put("arrowSymbol", "■")
+            put("distance", "")
+            put("street", "Navigation ended")
+            put("buzz", false)
+            put("ended", true)
+        }
+        sendRawPayload(
+            payloadString = payload.toString(),
+            description = "NavBridge Route Ended",
+            peerPkg = peerPkg,
+            peerFingerprint = peerFingerprint,
+            onComplete = onComplete
+        )
+    }
+
+    private fun sendRawPayload(
+        payloadString: String,
+        description: String,
+        peerPkg: String,
+        peerFingerprint: String,
+        onComplete: ((success: Boolean, message: String) -> Unit)?
+    ) {
+        _lastSentPayload.value = payloadString
+
+        if (!isHuaweiHealthProviderAvailable()) {
+            onComplete?.invoke(false, "Huawei Health not available")
+            return
+        }
+
+        val cleanPkg = peerPkg.trim()
+        val cleanFp = peerFingerprint.trim()
+
+        try {
+            deviceClient.bondedDevices
+                .addOnSuccessListener { devices ->
+                    val targetDevice = devices?.firstOrNull { it.isConnected }
+                        ?: devices?.firstOrNull()
+
+                    if (targetDevice == null) {
+                        onComplete?.invoke(false, "No paired watch")
+                        return@addOnSuccessListener
+                    }
+
+                    val message = Message.Builder()
+                        .setPayload(payloadString.toByteArray(StandardCharsets.UTF_8))
+                        .setDescription(description)
+                        .build()
+
+                    val sendCallback = object : SendCallback {
+                        override fun onSendResult(resultCode: Int) {
+                            Log.d(TAG, "P2P send result code: $resultCode")
+                            onComplete?.invoke(
+                                resultCode == 0,
+                                if (resultCode == 0) "Delivered to watch" else "Code $resultCode"
+                            )
+                        }
+
+                        override fun onSendProgress(progress: Long) {
+                            Log.d(TAG, "P2P send progress: $progress%")
+                        }
+                    }
+
+                    if (cleanPkg.isNotEmpty() && cleanFp.isNotEmpty()) {
+                        p2pClient.setPeerPkgName(cleanPkg)
+                        p2pClient.setPeerFingerPrint(cleanFp)
+                        p2pClient.send(targetDevice, cleanPkg, cleanFp, message, sendCallback)
+                    } else if (cleanPkg.isNotEmpty()) {
+                        p2pClient.setPeerPkgName(cleanPkg)
+                        p2pClient.send(targetDevice, message, sendCallback)
+                    } else {
+                        p2pClient.send(targetDevice, message, sendCallback)
+                    }
+                }
+                .addOnFailureListener { error ->
+                    val errorMsg = error.message.orEmpty()
+                    Log.w(TAG, "Wear Engine send failed: $errorMsg")
+                    onComplete?.invoke(false, errorMsg.ifBlank { "Wear Engine auth pending" })
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Wear Engine caught safe exception: ${e.message}")
+            onComplete?.invoke(false, "AppGallery permission pending")
+        }
+    }
+
+    companion object {
+        private const val TAG = "WearEngineSender"
+        const val HUAWEI_HEALTH_PROVIDER = "com.huawei.healthcloud.health.provider"
+    }
+}

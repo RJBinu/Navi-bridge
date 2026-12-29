@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.PowerManager
@@ -7,12 +8,16 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BridgeConfig
 import com.example.BridgeStore
+import com.example.DeliveryMode
 import com.example.LogStatus
 import com.example.NavListenerService
 import com.example.NavLogEntry
 import com.example.NavNotifier
 import com.example.NavParser
+import com.example.RelayTileService
 import com.example.WatchCuePreview
+import com.example.WearConnectionStatus
+import com.example.WearEngineSender
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,6 +37,9 @@ data class MainUiState(
     val config: BridgeConfig = BridgeConfig(),
     val permissions: PermissionStatus = PermissionStatus(),
     val isListenerConnected: Boolean = false,
+    val wearStatus: WearConnectionStatus = WearConnectionStatus.Idle,
+    val wearPermissionGranted: Boolean? = null,
+    val lastSentWearPayload: String? = null,
     val logs: List<NavLogEntry> = emptyList(),
     val lastCue: WatchCuePreview? = null,
     val packageInputError: String? = null
@@ -44,6 +52,7 @@ sealed interface UiFeedbackEvent {
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val wearEngineSender = WearEngineSender(application)
     private val _permissions = MutableStateFlow(PermissionStatus())
     private val _packageInputError = MutableStateFlow<String?>(null)
     private val _events = MutableSharedFlow<UiFeedbackEvent>(extraBufferCapacity = 4)
@@ -54,6 +63,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val sampleCues = listOf(
         Triple("200 m • Turn left", "King Fahd Rd", "Google Maps"),
         Triple("100 m • Roundabout take the 2nd exit", "Al Olaya St", "Waze"),
+        Triple("300 m • Use the right 2 lanes to take exit 14B toward Downtown", "I-95 North", "Google Maps"),
         Triple("50 m • Slight right", "Prince Sultan Blvd", "Google Maps"),
         Triple("Now • Arrive at destination", "Kingdom Centre", "Waze")
     )
@@ -62,22 +72,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         BridgeStore.config,
         _permissions,
         BridgeStore.isListenerConnected,
-        BridgeStore.logs,
-        combine(BridgeStore.lastCue, _packageInputError) { cue, err -> cue to err }
-    ) { config, permissions, connected, logs, cueAndErr ->
+        combine(wearEngineSender.status, wearEngineSender.deviceManagerAuthorized) { status, auth ->
+            status to auth
+        },
+        combine(BridgeStore.logs, BridgeStore.lastCue, _packageInputError, wearEngineSender.lastSentPayload) { logs, cue, err, payload ->
+            Tuple4(logs, cue, err, payload)
+        }
+    ) { config, permissions, connected, wearPair, tuple ->
         MainUiState(
             config = config,
             permissions = permissions,
             isListenerConnected = connected,
-            logs = logs,
-            lastCue = cueAndErr.first,
-            packageInputError = cueAndErr.second
+            wearStatus = wearPair.first,
+            wearPermissionGranted = wearPair.second,
+            lastSentWearPayload = tuple.d,
+            logs = tuple.a,
+            lastCue = tuple.b,
+            packageInputError = tuple.c
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MainUiState(config = BridgeStore.config.value)
     )
+
+    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     init {
         BridgeStore.init(application)
@@ -97,6 +116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             postNotificationsGranted = postNotif,
             batteryOptimizationIgnored = batteryIgnored
         )
+        wearEngineSender.refreshDeviceStatus()
     }
 
     fun setRelayEnabled(enabled: Boolean) {
@@ -104,6 +124,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!enabled) {
             NavNotifier.cancelActiveCue(getApplication())
         }
+        RelayTileService.requestUpdate(getApplication())
+    }
+
+    fun setDeliveryMode(mode: DeliveryMode) {
+        BridgeStore.setDeliveryMode(mode)
+        if (!mode.usesMirror) {
+            NavNotifier.cancelActiveCue(getApplication())
+        }
+        _events.tryEmit(UiFeedbackEvent.ShowMessage("Delivery mode: ${mode.label}"))
+    }
+
+    fun setWearEngineEnabled(enabled: Boolean) {
+        BridgeStore.setWearEngineEnabled(enabled)
+    }
+
+    fun setWearEnginePeerConfig(pkg: String, fp: String) {
+        val cleanedPkg = pkg.trim().ifBlank { BridgeConfig.DEFAULT_WATCH_PEER_PKG }
+        BridgeStore.setWearEnginePeerConfig(cleanedPkg, fp.trim())
+        _events.tryEmit(UiFeedbackEvent.ShowMessage("Saved watch peer settings ($cleanedPkg)"))
+    }
+
+    fun requestWearAuthorization(activity: Activity) {
+        wearEngineSender.requestWearPermission(activity) { _, message ->
+            _events.tryEmit(UiFeedbackEvent.ShowMessage(message))
+        }
+    }
+
+    fun refreshWearStatus() {
+        wearEngineSender.refreshDeviceStatus()
     }
 
     fun setCooldownSeconds(seconds: Int) {
@@ -116,6 +165,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setImmediateArrivalEnabled(enabled: Boolean) {
         BridgeStore.setImmediateArrivalEnabled(enabled)
+    }
+
+    fun setAutoClearOnEnd(enabled: Boolean) {
+        BridgeStore.setAutoClearOnEnd(enabled)
     }
 
     fun toggleAppEnabled(packageName: String) {
@@ -153,26 +206,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val (rawTitle, rawBody, sourceLabel) = sampleCues[sampleCueIndex % sampleCues.size]
         sampleCueIndex += 1
-        val cue = NavParser.parse(title = rawTitle, text = rawBody)
-        val posted = NavNotifier.postCue(
-            context = ctx,
-            title = cue.formattedTitle,
-            body = cue.formattedBody,
-            sourceName = "$sourceLabel • Test"
-        )
+        val cue = NavParser.parse(title = rawTitle, text = rawBody, subText = "14:35 • 18 min")
+        val config = BridgeStore.config.value
+        val mode = config.deliveryMode
+        val posted = if (mode.usesMirror) {
+            NavNotifier.postCue(
+                context = ctx,
+                title = cue.formattedTitle,
+                body = cue.formattedBody,
+                sourceName = "$sourceLabel • Test"
+            )
+        } else {
+            false
+        }
+
+        if (mode.usesP2p) {
+            wearEngineSender.sendNavCue(
+                cue = cue,
+                buzz = true,
+                peerPkg = config.wearEnginePeerPkg,
+                peerFingerprint = config.wearEnginePeerFingerprint
+            ) { success, msg ->
+                val p2pMsg = if (success) "Watch P2P: Delivered" else "Watch P2P: $msg"
+                _events.tryEmit(UiFeedbackEvent.ShowMessage(p2pMsg))
+            }
+        }
+
+        val logStatus = when {
+            mode == DeliveryMode.P2P_ONLY -> LogStatus.WEAR_SENT
+            posted -> LogStatus.TEST_ALERT
+            else -> LogStatus.SKIPPED_FILTER
+        }
+        val logReason = when {
+            mode == DeliveryMode.P2P_ONLY -> "P2P test"
+            posted -> "Sent to watch"
+            else -> "Need notify perm"
+        }
 
         BridgeStore.recordLog(
             sourceLabel = "$sourceLabel (Test)",
             arrow = cue.arrow,
             formattedTitle = cue.formattedTitle,
             formattedBody = cue.formattedBody,
-            status = if (posted) LogStatus.TEST_ALERT else LogStatus.SKIPPED_FILTER,
-            reason = if (posted) "Sent to watch" else "Need notify perm",
-            updatePreview = true,
-            distanceLabel = cue.distanceLabel
+            status = logStatus,
+            reason = logReason,
+            updatePreview = posted || mode == DeliveryMode.P2P_ONLY,
+            distanceLabel = cue.distanceLabel,
+            etaTime = cue.etaTime,
+            timeLeft = cue.timeLeft,
+            laneHint = cue.laneHint
         )
 
-        if (posted) {
+        if (mode == DeliveryMode.P2P_ONLY) {
+            _events.tryEmit(UiFeedbackEvent.ShowMessage("Test P2P cue queued for watch"))
+        } else if (posted) {
             _events.tryEmit(UiFeedbackEvent.ShowMessage("Test alert sent to nav_watch_bridge"))
         } else {
             _events.tryEmit(UiFeedbackEvent.RequestPostNotificationPermission)
@@ -181,8 +268,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearActiveCue() {
+        val config = BridgeStore.config.value
         NavNotifier.cancelActiveCue(getApplication())
         BridgeStore.clearPreview()
+        if (config.deliveryMode.usesP2p) {
+            wearEngineSender.sendNavEnded(
+                peerPkg = config.wearEnginePeerPkg,
+                peerFingerprint = config.wearEnginePeerFingerprint
+            )
+        }
         _events.tryEmit(UiFeedbackEvent.ShowMessage("Active watch cue cleared"))
     }
 

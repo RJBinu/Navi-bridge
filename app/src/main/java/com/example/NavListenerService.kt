@@ -16,6 +16,7 @@ import android.text.TextUtils
 class NavListenerService : NotificationListenerService() {
 
     private val filterEngine = NavFilterEngine()
+    private val wearEngineSender by lazy { WearEngineSender(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -27,6 +28,7 @@ class NavListenerService : NotificationListenerService() {
         super.onListenerConnected()
         BridgeStore.init(this)
         BridgeStore.setListenerConnected(true)
+        wearEngineSender.refreshDeviceStatus()
     }
 
     override fun onListenerDisconnected() {
@@ -78,26 +80,67 @@ class NavListenerService : NotificationListenerService() {
             nowMs = nowMs
         )
 
+        val mode = config.deliveryMode
+
         if (decision.shouldForward) {
-            val posted = NavNotifier.postCue(
-                context = this,
-                title = cue.formattedTitle,
-                body = cue.formattedBody,
-                sourceName = monitoredApp.label
-            )
+            val posted = if (mode.usesMirror) {
+                NavNotifier.postCue(
+                    context = this,
+                    title = cue.formattedTitle,
+                    body = cue.formattedBody,
+                    sourceName = monitoredApp.label
+                )
+            } else {
+                false
+            }
+
+            if (mode.usesP2p) {
+                wearEngineSender.sendNavCue(
+                    cue = cue,
+                    buzz = true,
+                    peerPkg = config.wearEnginePeerPkg,
+                    peerFingerprint = config.wearEnginePeerFingerprint
+                )
+            }
+
+            val logStatus = when {
+                mode == DeliveryMode.P2P_ONLY -> LogStatus.WEAR_SENT
+                posted -> decision.status
+                else -> LogStatus.SKIPPED_FILTER
+            }
+            val logReason = when {
+                mode == DeliveryMode.P2P_ONLY -> "P2P • ${decision.reason}"
+                posted -> decision.reason
+                else -> "No notify perm"
+            }
+            val shouldUpdatePreview = posted || mode == DeliveryMode.P2P_ONLY
+
             BridgeStore.recordLog(
                 sourceLabel = monitoredApp.label,
                 arrow = cue.arrow,
                 formattedTitle = cue.formattedTitle,
                 formattedBody = cue.formattedBody,
-                status = if (posted) decision.status else LogStatus.SKIPPED_FILTER,
-                reason = if (posted) decision.reason else "No notify perm",
+                status = logStatus,
+                reason = logReason,
                 timestampMs = nowMs,
-                updatePreview = posted,
-                distanceLabel = cue.distanceLabel
+                updatePreview = shouldUpdatePreview,
+                distanceLabel = cue.distanceLabel,
+                etaTime = cue.etaTime,
+                timeLeft = cue.timeLeft,
+                laneHint = cue.laneHint
             )
         } else {
-            // Avoid flooding the 5-item mini-log with identical duplicate ticks.
+            // Stream silent countdown updates to watch companion app (buzz = false)
+            if (mode.usesP2p && decision.status == LogStatus.SKIPPED_FILTER) {
+                wearEngineSender.sendNavCue(
+                    cue = cue,
+                    buzz = false,
+                    peerPkg = config.wearEnginePeerPkg,
+                    peerFingerprint = config.wearEnginePeerFingerprint
+                )
+            }
+
+            // Avoid flooding the log with identical duplicate ticks.
             if (decision.status != LogStatus.SKIPPED_DUPLICATE) {
                 BridgeStore.recordLog(
                     sourceLabel = monitoredApp.label,
@@ -107,7 +150,11 @@ class NavListenerService : NotificationListenerService() {
                     status = decision.status,
                     reason = decision.reason,
                     timestampMs = nowMs,
-                    updatePreview = false
+                    updatePreview = false,
+                    distanceLabel = cue.distanceLabel,
+                    etaTime = cue.etaTime,
+                    timeLeft = cue.timeLeft,
+                    laneHint = cue.laneHint
                 )
             }
         }
@@ -115,7 +162,41 @@ class NavListenerService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val pkg = sbn?.packageName ?: return
+        val wasActiveNav = filterEngine.hasPackage(pkg)
         filterEngine.clearPackage(pkg)
+
+        if (!wasActiveNav) return
+
+        BridgeStore.init(this)
+        val config = BridgeStore.config.value
+        val isMonitored = config.monitoredApps.any {
+            it.isEnabled && it.packageName.equals(pkg, ignoreCase = true)
+        }
+        if (!isMonitored || !config.autoClearOnEnd) return
+
+        // Only clear the watch if no other monitored nav app still has an active cue.
+        if (!filterEngine.hasAnyActivePackage()) {
+            NavNotifier.cancelActiveCue(this)
+            BridgeStore.clearPreview()
+            if (config.deliveryMode.usesP2p) {
+                wearEngineSender.sendNavEnded(
+                    peerPkg = config.wearEnginePeerPkg,
+                    peerFingerprint = config.wearEnginePeerFingerprint
+                )
+            }
+            val sourceLabel = config.monitoredApps
+                .firstOrNull { it.packageName.equals(pkg, ignoreCase = true) }
+                ?.label ?: pkg
+            BridgeStore.recordLog(
+                sourceLabel = sourceLabel,
+                arrow = "■",
+                formattedTitle = "■ Navigation ended",
+                formattedBody = "Cleared active watch alert",
+                status = LogStatus.FORWARDED,
+                reason = "Auto-cleared",
+                updatePreview = false
+            )
+        }
     }
 
     override fun onDestroy() {

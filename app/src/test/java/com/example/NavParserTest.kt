@@ -5,7 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class NavParserTest {
 
     @Test
@@ -123,5 +128,99 @@ class NavParserTest {
         )
         assertFalse(decision.shouldForward)
         assertEquals(LogStatus.PAUSED, decision.status)
+    }
+
+    @Test
+    fun `parses ETA and time left and formats compact wear JSON payload`() {
+        val cue = NavParser.parse(
+            title = "200 m • Turn left",
+            text = "King Fahd Rd",
+            subText = "ETA 14:35 • 18 min"
+        )
+        assertEquals("14:35", cue.etaTime)
+        assertEquals("18 min", cue.timeLeft)
+        assertEquals("↰", cue.arrow)
+
+        val wearJson = cue.toWearPayload(buzz = true)
+        assertEquals("14:35", wearJson.getString("etaTime"))
+        assertEquals("18 min", wearJson.getString("timeLeft"))
+        assertEquals("↰", wearJson.getString("arrowSymbol"))
+        assertEquals("200m", wearJson.getString("distance"))
+        assertEquals("King Fahd Rd", wearJson.getString("street"))
+        assertTrue(wearJson.getBoolean("buzz"))
+
+        val silentJson = cue.toWearPayload(buzz = false)
+        assertFalse(silentJson.getBoolean("buzz"))
+    }
+
+    @Test
+    fun `parses highway exit numbers alternate roundabout formats and lane guidance`() {
+        val highwayExit = NavParser.parse(
+            title = "300 m • Use the right 2 lanes to take exit 14B toward Downtown",
+            text = "I-95 North"
+        )
+        assertEquals("↗", highwayExit.arrow)
+        assertEquals("14B", highwayExit.exitNumber)
+        assertEquals("Right 2 lanes", highwayExit.laneHint)
+        assertEquals("↗ 300m • Exit 14B", highwayExit.formattedTitle)
+
+        val wearJson = highwayExit.toWearPayload(buzz = true)
+        assertEquals("14B", wearJson.getString("exit"))
+        assertEquals("Right 2 lanes", wearJson.getString("lane"))
+
+        val altRoundabout = NavParser.parse(
+            title = "120 m • Leave roundabout at exit 3",
+            text = "Corniche Rd"
+        )
+        assertEquals("↻", altRoundabout.arrow)
+        assertEquals("3", altRoundabout.exitNumber)
+        assertEquals("↻ 120m • Roundabout Exit 3", altRoundabout.formattedTitle)
+
+        val middleLane = NavParser.parse(
+            title = "400 m • Stay in middle lane and continue straight",
+            text = "Sheikh Zayed Rd"
+        )
+        assertEquals("Middle lane", middleLane.laneHint)
+        assertTrue(middleLane.formattedBody.contains("Middle lane"))
+
+        val countFirst = NavParser.parse(
+            title = "250 m • Use 2 left lanes to turn left",
+            text = "Broadway"
+        )
+        assertEquals("Left 2 lanes", countFirst.laneHint)
+    }
+
+    @Test
+    fun `filter engine tracks active packages for auto-clear on route end`() {
+        val engine = NavFilterEngine()
+        val config = BridgeConfig()
+        assertFalse(engine.hasAnyActivePackage())
+
+        engine.evaluate(
+            BridgeConfig.PKG_GOOGLE_MAPS,
+            NavParser.parse("500 m • Turn left", "Main St"),
+            config,
+            1_000L
+        )
+        assertTrue(engine.hasPackage(BridgeConfig.PKG_GOOGLE_MAPS))
+        assertFalse(engine.hasPackage(BridgeConfig.PKG_WAZE))
+        assertTrue(engine.hasAnyActivePackage())
+
+        engine.clearPackage(BridgeConfig.PKG_GOOGLE_MAPS)
+        assertFalse(engine.hasAnyActivePackage())
+    }
+
+    @Test
+    fun `delivery mode flags map accurately to mirror and P2P behavior`() {
+        assertTrue(DeliveryMode.MIRROR_ONLY.usesMirror)
+        assertFalse(DeliveryMode.MIRROR_ONLY.usesP2p)
+
+        assertFalse(DeliveryMode.P2P_ONLY.usesMirror)
+        assertTrue(DeliveryMode.P2P_ONLY.usesP2p)
+
+        assertTrue(DeliveryMode.BOTH.usesMirror)
+        assertTrue(DeliveryMode.BOTH.usesP2p)
+
+        assertEquals(DeliveryMode.P2P_ONLY, DeliveryMode.fromNameOrNull("p2p_only"))
     }
 }

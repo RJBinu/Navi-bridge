@@ -19,9 +19,14 @@ object BridgeStore {
     private const val KEY_COOLDOWN_SECONDS = "cooldown_seconds"
     private const val KEY_MILESTONES = "enabled_milestones"
     private const val KEY_IMMEDIATE_ARRIVAL = "immediate_arrival"
+    private const val KEY_AUTO_CLEAR_ON_END = "auto_clear_on_end"
+    private const val KEY_DELIVERY_MODE = "delivery_mode"
     private const val KEY_MONITORED_APPS = "monitored_apps_json"
+    private const val KEY_WEAR_ENGINE_ENABLED = "wear_engine_enabled"
+    private const val KEY_WEAR_ENGINE_PEER_PKG = "wear_engine_peer_pkg"
+    private const val KEY_WEAR_ENGINE_PEER_FP = "wear_engine_peer_fp"
 
-    const val MAX_VISIBLE_LOGS = 5
+    const val MAX_VISIBLE_LOGS = 30
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -79,6 +84,42 @@ object BridgeStore {
         updateConfig { it.copy(immediateArrivalEnabled = enabled) }
     }
 
+    fun setAutoClearOnEnd(enabled: Boolean) {
+        updateConfig { it.copy(autoClearOnEnd = enabled) }
+    }
+
+    fun setDeliveryMode(mode: DeliveryMode) {
+        updateConfig {
+            it.copy(
+                deliveryMode = mode,
+                wearEngineEnabled = mode.usesP2p
+            )
+        }
+    }
+
+    fun setWearEngineEnabled(enabled: Boolean) {
+        updateConfig { current ->
+            val nextMode = when {
+                enabled && current.deliveryMode == DeliveryMode.MIRROR_ONLY -> DeliveryMode.BOTH
+                !enabled && current.deliveryMode.usesP2p -> DeliveryMode.MIRROR_ONLY
+                else -> current.deliveryMode
+            }
+            current.copy(
+                deliveryMode = nextMode,
+                wearEngineEnabled = nextMode.usesP2p
+            )
+        }
+    }
+
+    fun setWearEnginePeerConfig(peerPkg: String, peerFingerprint: String) {
+        updateConfig {
+            it.copy(
+                wearEnginePeerPkg = peerPkg.trim(),
+                wearEnginePeerFingerprint = peerFingerprint.trim()
+            )
+        }
+    }
+
     fun toggleAppEnabled(packageName: String) {
         updateConfig { current ->
             val updated = current.monitoredApps.map { app ->
@@ -128,7 +169,10 @@ object BridgeStore {
         reason: String,
         timestampMs: Long = System.currentTimeMillis(),
         updatePreview: Boolean = false,
-        distanceLabel: String? = null
+        distanceLabel: String? = null,
+        etaTime: String = "",
+        timeLeft: String = "",
+        laneHint: String = ""
     ) {
         val entry = NavLogEntry(
             id = nextLogId.getAndIncrement(),
@@ -150,7 +194,10 @@ object BridgeStore {
                 body = formattedBody,
                 sourceLabel = sourceLabel,
                 timestampMs = timestampMs,
-                distanceLabel = distanceLabel
+                distanceLabel = distanceLabel,
+                etaTime = etaTime,
+                timeLeft = timeLeft,
+                laneHint = laneHint
             )
         }
     }
@@ -182,6 +229,13 @@ object BridgeStore {
             ?.toSet()
             ?: BridgeConfig.DEFAULT_MILESTONES
         val immediateArrival = sp.getBoolean(KEY_IMMEDIATE_ARRIVAL, true)
+        val autoClearOnEnd = sp.getBoolean(KEY_AUTO_CLEAR_ON_END, true)
+        val wearEngineLegacy = sp.getBoolean(KEY_WEAR_ENGINE_ENABLED, true)
+        val savedMode = DeliveryMode.fromNameOrNull(sp.getString(KEY_DELIVERY_MODE, null))
+            ?: if (wearEngineLegacy) DeliveryMode.BOTH else DeliveryMode.MIRROR_ONLY
+        val peerPkg = sp.getString(KEY_WEAR_ENGINE_PEER_PKG, BridgeConfig.DEFAULT_WATCH_PEER_PKG)
+            ?: BridgeConfig.DEFAULT_WATCH_PEER_PKG
+        val peerFp = sp.getString(KEY_WEAR_ENGINE_PEER_FP, "") ?: ""
         val appsJson = sp.getString(KEY_MONITORED_APPS, null)
         val apps = parseAppsJson(appsJson) ?: BridgeConfig.DEFAULT_MONITORED_APPS
 
@@ -190,7 +244,12 @@ object BridgeStore {
             cooldownSeconds = cooldown,
             enabledMilestones = savedMilestones,
             immediateArrivalEnabled = immediateArrival,
-            monitoredApps = apps
+            autoClearOnEnd = autoClearOnEnd,
+            deliveryMode = savedMode,
+            monitoredApps = apps,
+            wearEngineEnabled = savedMode.usesP2p,
+            wearEnginePeerPkg = peerPkg,
+            wearEnginePeerFingerprint = peerFp
         )
     }
 
@@ -210,6 +269,11 @@ object BridgeStore {
             .putInt(KEY_COOLDOWN_SECONDS, config.cooldownSeconds)
             .putStringSet(KEY_MILESTONES, config.enabledMilestones.map { it.toString() }.toSet())
             .putBoolean(KEY_IMMEDIATE_ARRIVAL, config.immediateArrivalEnabled)
+            .putBoolean(KEY_AUTO_CLEAR_ON_END, config.autoClearOnEnd)
+            .putString(KEY_DELIVERY_MODE, config.deliveryMode.name)
+            .putBoolean(KEY_WEAR_ENGINE_ENABLED, config.deliveryMode.usesP2p)
+            .putString(KEY_WEAR_ENGINE_PEER_PKG, config.wearEnginePeerPkg)
+            .putString(KEY_WEAR_ENGINE_PEER_FP, config.wearEnginePeerFingerprint)
             .putString(KEY_MONITORED_APPS, array.toString())
             .apply()
     }

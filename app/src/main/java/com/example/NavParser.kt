@@ -3,6 +3,8 @@ package com.example
 import java.util.Locale
 import kotlin.math.roundToInt
 
+import org.json.JSONObject
+
 /**
  * Structured representation of a turn-by-turn navigation notification cue.
  */
@@ -14,6 +16,10 @@ data class ParsedNavCue(
     val distanceUnit: String?,
     val distanceMeters: Int?,
     val distanceLabel: String?,
+    val etaTime: String = "",
+    val timeLeft: String = "",
+    val exitNumber: String = "",
+    val laneHint: String = "",
     val isImmediate: Boolean,
     val isArrival: Boolean,
     val arrow: String,
@@ -22,7 +28,26 @@ data class ParsedNavCue(
     val instructionKey: String,
     val formattedTitle: String,
     val formattedBody: String
-)
+) {
+    /**
+     * Compact JSON payload for Huawei Watch GT 6 companion app:
+     * { etaTime, timeLeft, arrowSymbol, distance, street, buzz, (optional) exit, lane }
+     */
+    fun toWearPayload(buzz: Boolean): JSONObject {
+        return JSONObject().apply {
+            put("etaTime", etaTime)
+            put("timeLeft", timeLeft)
+            put("arrowSymbol", arrow)
+            put("distance", distanceLabel ?: if (isArrival || isImmediate) "Now" else "")
+            put("street", streetName.ifBlank { formattedBody })
+            put("buzz", buzz)
+            if (exitNumber.isNotEmpty()) put("exit", exitNumber)
+            if (laneHint.isNotEmpty()) put("lane", laneHint)
+        }
+    }
+
+    fun toWearPayloadString(buzz: Boolean): String = toWearPayload(buzz).toString()
+}
 
 /**
  * Result produced by [NavFilterEngine.evaluate].
@@ -36,13 +61,23 @@ data class FilterDecision(
 
 /**
  * Pure Kotlin regex parser for extracting directions, Unicode arrows,
- * street names, and metric/imperial distances from navigation notifications.
+ * street names, metric/imperial distances, and ETA from navigation notifications.
  */
 object NavParser {
 
     // Matches metric (m, km) and imperial (ft, yd, mi) distances cleanly.
     private val DISTANCE_REGEX = Regex(
         pattern = """(?i)\b(\d+(?:[.,]\d+)?)\s*(kilometers?|km|meters?|m|miles?|mi|feet|foot|ft|yards?|yd|yds)\b"""
+    )
+
+    // Matches ETA times like "14:35", "2:35 PM", "ETA 16:40"
+    private val ETA_TIME_REGEX = Regex(
+        pattern = """(?i)\b(?:eta\s*:?\s*)?(\d{1,2}:\d{2}(?:\s*(?:AM|PM|am|pm))?)\b"""
+    )
+
+    // Matches travel duration remaining like "18 min", "1 hr 12 min", "45 mins"
+    private val TIME_LEFT_REGEX = Regex(
+        pattern = """(?i)\b(\d+\s*(?:hr|hrs|hour|hours|h)?\s*\d*\s*(?:min|mins|minute|minutes))\b"""
     )
 
     // Strips leading "in 200 m", "200 m •", "- 200m", etc. when extracting clean action text.
@@ -67,7 +102,25 @@ object NavParser {
     )
 
     private val ROUNDABOUT_EXIT_REGEX = Regex(
-        pattern = """(?i)(?:take\s+)?(?:the\s+)?(\d+(?:st|nd|rd|th)?)\s+exit"""
+        pattern = """(?i)(?:take\s+)?(?:the\s+)?(\d+(?:st|nd|rd|th)?)\s+exit|\bexit\s+(\d+(?:st|nd|rd|th)?)\b"""
+    )
+
+    // Matches motorway/highway exits such as "Take exit 14B", "Exit 27A toward Downtown", "Exit 5"
+    private val HIGHWAY_EXIT_REGEX = Regex(
+        pattern = """(?i)\b(?:take\s+)?exit\s+(\d{1,4}[a-z]?)\b"""
+    )
+
+    // Matches lane guidance hints such as "Use the left 2 lanes", "Use 2 right lanes", "Stay in middle lane"
+    private val LANE_GUIDANCE_COUNT_FIRST_REGEX = Regex(
+        pattern = """(?i)\b(?:use|take|keep\s+in|stay\s+in)\s+(?:the\s+)?(\d+)\s+(left|right|middle|center|centre)(?:-most)?\s+lanes?\b"""
+    )
+
+    private val LANE_GUIDANCE_DIR_FIRST_REGEX = Regex(
+        pattern = """(?i)\b(?:use|take|keep\s+in|stay\s+in)\s+(?:the\s+)?(left|right|middle|center|centre)(?:-most)?(?:\s+(\d+))?\s+lanes?\b"""
+    )
+
+    private val LANE_CLAUSE_STRIP_REGEX = Regex(
+        pattern = """(?i)\b(?:use|take|keep\s+in|stay\s+in)\s+(?:the\s+)?(?:\d+\s+)?(?:left|right|middle|center|centre)(?:-most)?(?:\s+\d+)?\s+lanes?(?:\s+to)?\s*"""
     )
 
     private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]+""")
@@ -85,7 +138,8 @@ object NavParser {
 
     private data class ManeuverInfo(
         val arrow: String,
-        val actionLabel: String
+        val actionLabel: String,
+        val exitNumber: String = ""
     )
 
     fun parse(
@@ -107,6 +161,7 @@ object NavParser {
             (distanceMatch != null && distanceMatch.meters <= IMMEDIATE_METERS_THRESHOLD)
 
         val maneuver = classifyManeuver(combined, isArrival)
+        val laneHint = extractLaneHint(combined)
         val streetName = extractStreetName(cleanTitle, cleanText, maneuver.actionLabel)
 
         val displayDistance = when {
@@ -127,12 +182,28 @@ object NavParser {
             append(maneuver.actionLabel)
         }
 
-        val formattedBody = when {
+        val baseBody = when {
             streetName.isNotEmpty() -> streetName
             cleanSub.isNotEmpty() -> cleanSub
             cleanText.isNotEmpty() -> stripDistanceTokens(cleanText)
             else -> "Continue on route"
         }.ifBlank { "Continue on route" }
+
+        val formattedBody = if (laneHint.isNotEmpty() && !baseBody.contains("lane", ignoreCase = true)) {
+            "$baseBody • $laneHint"
+        } else {
+            baseBody
+        }
+
+        val etaMatch = ETA_TIME_REGEX.find(cleanSub)
+            ?: ETA_TIME_REGEX.find(cleanText)
+            ?: ETA_TIME_REGEX.find(cleanTitle)
+        val etaTime = etaMatch?.groupValues?.get(1)?.trim().orEmpty()
+
+        val timeLeftMatch = TIME_LEFT_REGEX.find(cleanSub)
+            ?: TIME_LEFT_REGEX.find(cleanText)
+            ?: TIME_LEFT_REGEX.find(cleanTitle)
+        val timeLeft = timeLeftMatch?.groupValues?.get(1)?.trim().orEmpty()
 
         val instructionKey = buildInstructionKey(maneuver.actionLabel, streetName, combined)
 
@@ -144,6 +215,10 @@ object NavParser {
             distanceUnit = distanceMatch?.unit,
             distanceMeters = distanceMatch?.meters,
             distanceLabel = displayDistance,
+            etaTime = etaTime,
+            timeLeft = timeLeft,
+            exitNumber = maneuver.exitNumber,
+            laneHint = laneHint,
             isImmediate = isImmediate,
             isArrival = isArrival,
             arrow = maneuver.arrow,
@@ -203,12 +278,23 @@ object NavParser {
         }
         if (lower.contains("roundabout") || lower.contains("rotary") || lower.contains("traffic circle")) {
             val exitMatch = ROUNDABOUT_EXIT_REGEX.find(combined)
-            val label = if (exitMatch != null) {
-                "Roundabout Exit ${exitMatch.groupValues[1]}"
+            val exitToken = exitMatch?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+                ?: exitMatch?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }
+                .orEmpty()
+            val label = if (exitToken.isNotEmpty()) {
+                "Roundabout Exit $exitToken"
             } else {
                 "Roundabout"
             }
-            return ManeuverInfo("↻", label)
+            return ManeuverInfo("↻", label, exitNumber = exitToken)
+        }
+        val highwayExitMatch = HIGHWAY_EXIT_REGEX.find(combined)
+        if (highwayExitMatch != null) {
+            val exitCode = highwayExitMatch.groupValues[1].uppercase(Locale.US)
+            val arrow = if (lower.contains("exit left") || lower.contains("left exit") ||
+                lower.contains("left lane") && !lower.contains("right")
+            ) "↖" else "↗"
+            return ManeuverInfo(arrow, "Exit $exitCode", exitNumber = exitCode)
         }
         if (lower.contains("sharp left")) {
             return ManeuverInfo("↰", "Sharp Left")
@@ -254,6 +340,30 @@ object NavParser {
         return ManeuverInfo("➤", "Proceed")
     }
 
+    private fun extractLaneHint(combined: String): String {
+        LANE_GUIDANCE_COUNT_FIRST_REGEX.find(combined)?.let { match ->
+            val count = match.groupValues[1]
+            val dir = match.groupValues[2].lowercase(Locale.US)
+                .replace("centre", "center")
+                .replaceFirstChar { it.titlecase(Locale.US) }
+            val unit = if (count == "1") "lane" else "lanes"
+            return "$dir $count $unit"
+        }
+        LANE_GUIDANCE_DIR_FIRST_REGEX.find(combined)?.let { match ->
+            val dir = match.groupValues[1].lowercase(Locale.US)
+                .replace("centre", "center")
+                .replaceFirstChar { it.titlecase(Locale.US) }
+            val count = match.groupValues[2]
+            return if (count.isNotEmpty()) {
+                val unit = if (count == "1") "lane" else "lanes"
+                "$dir $count $unit"
+            } else {
+                "$dir lane"
+            }
+        }
+        return ""
+    }
+
     private fun extractStreetName(
         title: String,
         text: String,
@@ -295,6 +405,7 @@ object NavParser {
 
     private fun stripDistanceTokens(input: String): String {
         return input
+            .replace(LANE_CLAUSE_STRIP_REGEX, "")
             .replace(LEADING_DISTANCE_REGEX, "")
             .replace(INLINE_IN_DISTANCE_REGEX, " ")
             .replace(DISTANCE_REGEX, "")
@@ -508,6 +619,10 @@ class NavFilterEngine(
     fun clearPackage(packageName: String) {
         stateByPackage.remove(packageName)
     }
+
+    fun hasPackage(packageName: String): Boolean = stateByPackage.containsKey(packageName)
+
+    fun hasAnyActivePackage(): Boolean = stateByPackage.isNotEmpty()
 
     fun reset() {
         stateByPackage.clear()

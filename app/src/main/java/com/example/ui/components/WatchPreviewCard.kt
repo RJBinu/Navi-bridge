@@ -284,6 +284,34 @@ fun WatchPreviewCard(
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center
                                 )
+                                if (activeCue.laneHint.isNotEmpty() && !activeCue.body.contains("lane", ignoreCase = true)) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = activeCue.laneHint,
+                                        fontFamily = MonoFontFamily,
+                                        fontSize = 9.sp,
+                                        color = CautionAmber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                val etaLine = listOf(
+                                    if (activeCue.etaTime.isNotEmpty()) "ETA ${activeCue.etaTime}" else "",
+                                    activeCue.timeLeft
+                                ).filter { it.isNotEmpty() }.joinToString(" • ")
+                                if (etaLine.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = etaLine,
+                                        fontFamily = MonoFontFamily,
+                                        fontSize = 9.sp,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
                         }
                     } else {

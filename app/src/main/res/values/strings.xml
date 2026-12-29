@@ -67,7 +67,10 @@
 
     <!-- Live Mini-Log -->
     <string name="section_log">Live Relay Log</string>
-    <string name="log_subtitle">Last 5 captured navigation updates</string>
+    <string name="log_subtitle">Recent captured navigation updates (up to 30)</string>
+    <string name="log_filter_all">All</string>
+    <string name="log_filter_sent">Sent</string>
+    <string name="log_filter_filtered">Filtered</string>
     <string name="btn_clear">Clear</string>
     <string name="log_empty_title">No cues captured yet</string>
     <string name="log_empty_desc">Tap Send Test Alert above to verify Huawei Health mirroring, or begin a route in Maps or Waze.</string>
@@ -78,10 +81,56 @@
     <string name="magicos_body">On Honor MagicOS:\n• Open Settings → Apps → App launch → NavBridge\n• Switch off Manage automatically\n• Enable Auto-launch, Secondary launch &amp; Run in background\n• Open Settings → Battery → Battery optimization → select All apps → NavBridge → Don\'t allow\n• In Recents, swipe down on NavBridge to lock it\n• In Huawei Health → Devices → Watch GT 6 → Notifications, enable NavBridge and mute Maps/Waze duplicates.</string>
     <string name="btn_battery_settings">Open Battery Settings</string>
 
-    <!-- Feedback Messages -->
+    <!-- Huawei Wear Engine P2P -->
+    <string name="section_wear_engine">Huawei Wear Engine P2P (Watch GT 6)</string>
+    <string name="wear_engine_title">Direct Companion App P2P</string>
+    <string name="wear_engine_desc">Streams live compact JSON { etaTime, timeLeft, arrowSymbol, distance, street, buzz } directly to your HarmonyOS watch app over Bluetooth.</string>
+    <string name="wear_status_checking">Querying paired devices…</string>
+    <string name="wear_status_connected">Connected: %1$s</string>
+    <string name="wear_status_disconnected">Disconnected</string>
+    <string name="wear_status_pending">AppGallery permission pending</string>
+    <string name="wear_btn_refresh">Check Watch</string>
+    <string name="wear_btn_send_p2p">Test P2P Send</string>
+    <string name="wear_btn_authorize">Authorize Watch</string>
+    <string name="wear_btn_authorized">Authorized</string>
+    <string name="wear_peer_config_title">Watch Companion Config</string>
+    <string name="wear_peer_pkg_label">Watch peer package</string>
+    <string name="wear_peer_pkg_hint">com.rj.navbridge.watch</string>
+    <string name="wear_peer_fp_label">Watch .hap SHA-256 fingerprint</string>
+    <string name="wear_peer_fp_hint">Paste signed .hap SHA-256 (AA:BB:CC:…)</string>
+    <string name="wear_btn_save_peer">Save Peer Config</string>
+    <string name="wear_payload_label">Compact P2P Payload:</string>
+    <string name="wear_payload_sample_placeholder">Waiting for navigation cue or tap Test P2P Send…</string>
+
     <string name="toast_test_sent">Test alert sent to nav_watch_bridge</string>
     <string name="toast_permission_needed">Grant Notification permission first to post watch alerts</string>
     <string name="toast_cue_cleared">Active watch cue cleared</string>
     <string name="cd_app_icon">NavBridge app mark</string>
     <string name="cd_expand_tips">Toggle Honor MagicOS tips</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_live">Live</string>
+    <string name="tab_rules">Rules</string>
+    <string name="tab_watch">Watch</string>
+    <string name="tab_logs">Logs</string>
+
+    <!-- Delivery Mode -->
+    <string name="delivery_mode_title">Delivery Mode</string>
+    <string name="delivery_mode_mirror">Mirror</string>
+    <string name="delivery_mode_p2p">P2P Only</string>
+    <string name="delivery_mode_both">Both</string>
+    <string name="delivery_mode_mirror_desc">Reposts clean alerts for Huawei Health mirroring only.</string>
+    <string name="delivery_mode_p2p_desc">Streams JSON directly to the watch app with no notification spam.</string>
+    <string name="delivery_mode_both_desc">Mirrors alerts and streams live P2P JSON simultaneously.</string>
+
+    <!-- Auto-clear & Quick Settings Tile -->
+    <string name="auto_clear_title">Auto-clear when navigation ends</string>
+    <string name="auto_clear_desc">Removes the watch alert and sends an end-of-route cue when Maps or Waze closes</string>
+    <string name="tile_relay_label">NavBridge</string>
+    <string name="tile_state_active">Active</string>
+    <string name="tile_state_paused">Paused</string>
+    <string name="section_qs_tile">Quick Settings Tile</string>
+    <string name="qs_tile_desc">Pull down your Honor control center and tap Edit to add the NavBridge tile for one-tap pause and resume while driving.</string>
+    <string name="qs_tile_status_active">Relay currently active</string>
+    <string name="qs_tile_status_paused">Relay currently paused</string>
 </resources>

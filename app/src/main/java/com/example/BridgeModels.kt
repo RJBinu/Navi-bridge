@@ -15,6 +15,7 @@ data class MonitoredApp(
  */
 enum class LogStatus(val label: String) {
     FORWARDED("Forwarded"),
+    WEAR_SENT("Wear P2P"),
     TEST_ALERT("Test"),
     SKIPPED_COOLDOWN("Cooldown"),
     SKIPPED_FILTER("Filtered"),
@@ -37,6 +38,25 @@ data class NavLogEntry(
 )
 
 /**
+ * How navigation alerts are delivered to the Huawei Watch GT 6.
+ */
+enum class DeliveryMode(
+    val label: String,
+    val usesMirror: Boolean,
+    val usesP2p: Boolean
+) {
+    MIRROR_ONLY("Mirror", usesMirror = true, usesP2p = false),
+    P2P_ONLY("P2P Only", usesMirror = false, usesP2p = true),
+    BOTH("Both", usesMirror = true, usesP2p = true);
+
+    companion object {
+        fun fromNameOrNull(raw: String?): DeliveryMode? {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        }
+    }
+}
+
+/**
  * Last cue formatted for the watch notification preview bezel.
  */
 data class WatchCuePreview(
@@ -45,7 +65,10 @@ data class WatchCuePreview(
     val body: String,
     val sourceLabel: String,
     val timestampMs: Long,
-    val distanceLabel: String?
+    val distanceLabel: String?,
+    val etaTime: String = "",
+    val timeLeft: String = "",
+    val laneHint: String = ""
 )
 
 /**
@@ -56,12 +79,18 @@ data class BridgeConfig(
     val cooldownSeconds: Int = DEFAULT_COOLDOWN_SECONDS,
     val enabledMilestones: Set<Int> = DEFAULT_MILESTONES,
     val immediateArrivalEnabled: Boolean = true,
-    val monitoredApps: List<MonitoredApp> = DEFAULT_MONITORED_APPS
+    val autoClearOnEnd: Boolean = true,
+    val deliveryMode: DeliveryMode = DeliveryMode.BOTH,
+    val monitoredApps: List<MonitoredApp> = DEFAULT_MONITORED_APPS,
+    val wearEngineEnabled: Boolean = true,
+    val wearEnginePeerPkg: String = DEFAULT_WATCH_PEER_PKG,
+    val wearEnginePeerFingerprint: String = ""
 ) {
     companion object {
         const val DEFAULT_COOLDOWN_SECONDS = 5
         const val MIN_COOLDOWN_SECONDS = 0
         const val MAX_COOLDOWN_SECONDS = 20
+        const val DEFAULT_WATCH_PEER_PKG = "com.rj.navbridge.watch"
 
         val ALL_MILESTONES = listOf(500, 200, 100, 50)
         val DEFAULT_MILESTONES = setOf(500, 200, 100, 50)
