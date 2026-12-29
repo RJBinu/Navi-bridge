@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.navbridge.qkmxtr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
+    versionName = providers.gradleProperty("versionName").orNull ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
