@@ -1,0 +1,87 @@
+<resources>
+    <string name="app_name">NavBridge</string>
+    <string name="app_subtitle">Huawei Watch GT 6 Relay</string>
+
+    <!-- Notification channel -->
+    <string name="channel_name_nav_bridge">Watch Navigation Bridge</string>
+    <string name="channel_desc_nav_bridge">High-priority turn-by-turn alerts mirrored to your Huawei Watch GT 6 via Huawei Health.</string>
+    <string name="service_label_nav_listener">NavBridge Listener</string>
+
+    <!-- Status & Permissions -->
+    <string name="status_relay_active">RELAY ACTIVE</string>
+    <string name="status_relay_paused">RELAY PAUSED</string>
+    <string name="status_listener_connected">Listener connected</string>
+    <string name="status_listener_waiting">Listener rebinding</string>
+    <string name="status_access_required">Access required</string>
+
+    <string name="section_permissions">System Permissions</string>
+    <string name="perm_notification_access">Notification Access</string>
+    <string name="perm_notification_access_desc">Reads active Google Maps &amp; Waze cues</string>
+    <string name="perm_post_notifications">Post Notifications</string>
+    <string name="perm_post_notifications_desc">Sends watch-formatted alerts to Huawei Health</string>
+    <string name="perm_battery_unrestricted">Battery Optimization</string>
+    <string name="perm_battery_unrestricted_desc">Keeps listener alive during long drives</string>
+    <string name="state_granted">Granted</string>
+    <string name="state_missing">Needed</string>
+    <string name="state_optimized">Limited</string>
+    <string name="btn_grant">Grant</string>
+    <string name="btn_open">Open</string>
+    <string name="btn_settings">Settings</string>
+
+    <!-- Relay Controls -->
+    <string name="section_relay">Bridge Control</string>
+    <string name="master_relay_title">Master Navigation Relay</string>
+    <string name="master_relay_on">Forwarding filtered cues to watch</string>
+    <string name="master_relay_off">Paused — no alerts will be forwarded</string>
+    <string name="btn_test_alert">Send Test Alert</string>
+    <string name="btn_clear_cue">Clear Cue</string>
+    <string name="watch_preview_label">Watch GT 6 Preview</string>
+    <string name="watch_preview_idle_title">Waiting for turn cue</string>
+    <string name="watch_preview_idle_body">Start navigation or tap Test Alert</string>
+
+    <!-- Filtering -->
+    <string name="section_filtering">Smart Filtering &amp; Throttling</string>
+    <string name="cooldown_label">Minimum Alert Cooldown</string>
+    <string name="cooldown_desc">Prevents rapid buzzing during distance countdowns. Street &amp; turn changes still alert immediately after a 1.5s jitter guard.</string>
+    <string name="cooldown_value_fmt">%1$ds</string>
+    <string name="milestones_label">Distance Milestones</string>
+    <string name="milestones_desc">Forward countdown alerts when crossing these thresholds (metric m/km &amp; imperial ft/mi supported).</string>
+    <string name="milestone_500m">500m</string>
+    <string name="milestone_200m">200m</string>
+    <string name="milestone_100m">100m</string>
+    <string name="milestone_50m">50m</string>
+    <string name="immediate_arrival_title">Immediate “Now / Arrive” alerts</string>
+    <string name="immediate_arrival_desc">Always trigger vibration on arrival or immediate turn cues</string>
+
+    <!-- Monitored Apps -->
+    <string name="section_apps">Monitored Navigation Apps</string>
+    <string name="add_package_label">Custom package name</string>
+    <string name="add_package_hint">e.g. com.generalmagic.magicearth</string>
+    <string name="btn_add">Add</string>
+    <string name="quick_add_label">Quick presets:</string>
+    <string name="error_invalid_package">Enter a valid package name (e.g. com.example.nav)</string>
+    <string name="error_duplicate_package">That package is already in the list</string>
+    <string name="cd_remove_app">Remove %1$s</string>
+    <string name="badge_default">Core</string>
+    <string name="badge_custom">Custom</string>
+
+    <!-- Live Mini-Log -->
+    <string name="section_log">Live Relay Log</string>
+    <string name="log_subtitle">Last 5 captured navigation updates</string>
+    <string name="btn_clear">Clear</string>
+    <string name="log_empty_title">No cues captured yet</string>
+    <string name="log_empty_desc">Tap Send Test Alert above to verify Huawei Health mirroring, or begin a route in Maps or Waze.</string>
+
+    <!-- Battery Note -->
+    <string name="section_magicos">Honor MagicOS &amp; Battery Tips</string>
+    <string name="magicos_summary">Prevent Android from killing the listener in the background.</string>
+    <string name="magicos_body">On Honor MagicOS:\n• Open Settings → Apps → App launch → NavBridge\n• Switch off Manage automatically\n• Enable Auto-launch, Secondary launch &amp; Run in background\n• Open Settings → Battery → Battery optimization → select All apps → NavBridge → Don\'t allow\n• In Recents, swipe down on NavBridge to lock it\n• In Huawei Health → Devices → Watch GT 6 → Notifications, enable NavBridge and mute Maps/Waze duplicates.</string>
+    <string name="btn_battery_settings">Open Battery Settings</string>
+
+    <!-- Feedback Messages -->
+    <string name="toast_test_sent">Test alert sent to nav_watch_bridge</string>
+    <string name="toast_permission_needed">Grant Notification permission first to post watch alerts</string>
+    <string name="toast_cue_cleared">Active watch cue cleared</string>
+    <string name="cd_app_icon">NavBridge app mark</string>
+    <string name="cd_expand_tips">Toggle Honor MagicOS tips</string>
+</resources>
