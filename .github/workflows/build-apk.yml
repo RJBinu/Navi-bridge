@@ -52,13 +52,37 @@ jobs:
           cp ~/.android/debug.keystore debug.keystore
           ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
           echo "APK signing SHA-1: $ACTUAL_SHA1"
-          EXPECTED_SHA1="06:23:D4:00:A8:4B:01:28:AA:89:A9:11:10:29:14:52:05:4C:2A:8F"
+          EXPECTED_SHA1="7F:96:D7:E0:29:26:8E:AF:17:06:9D:C6:5A:3F:32:01:07:30:9B:C3"
           if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
-            echo "::warning::Signing SHA-1 ($ACTUAL_SHA1) does not match NavBridge's original debug keystore ($EXPECTED_SHA1). In-place APK updates over an existing install may fail."
+            echo "::warning::Signing SHA-1 ($ACTUAL_SHA1) does not match the pinned DEBUG_KEYSTORE_BASE64 key ($EXPECTED_SHA1). In-place APK updates over an existing install may fail."
           fi
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon --stacktrace
+
+      - name: Sign APK with full v1/v2/v3 schemes
+        run: |
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner tool not found in Android SDK build-tools."
+            exit 1
+          fi
+          echo "Using apksigner: $APKSIGNER"
+          "$APKSIGNER" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --min-sdk-version 23 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            "app/build/outputs/apk/debug/app-debug.apk"
+
+      - name: Verify APK Signature
+        run: |
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --min-sdk-version 23 --print-certs "app/build/outputs/apk/debug/app-debug.apk"
 
       - name: Rename APK with version after space
         run: |
