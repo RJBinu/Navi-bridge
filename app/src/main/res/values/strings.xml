@@ -109,15 +109,28 @@
     <string name="cd_expand_tips">Toggle Honor MagicOS tips</string>
 
     <!-- Navigation Tabs -->
+    <string name="tab_home">Home</string>
     <string name="tab_live">Live</string>
     <string name="tab_rules">Rules</string>
     <string name="tab_watch">Watch</string>
     <string name="tab_logs">Logs</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_about">About</string>
+
+    <!-- Simplified Summaries -->
+    <string name="perm_all_ready">All permissions ready</string>
+    <string name="perm_tap_review">Tap to review</string>
+    <string name="perm_setup_needed">Setup needed</string>
+    <string name="section_alerts_filtering">Alerts &amp; Filtering</string>
+    <string name="section_tips_tile">Phone Tips &amp; Quick Tile</string>
+    <string name="tips_tile_summary">Honor MagicOS battery setup &amp; control center tile</string>
+    <string name="section_about_updates">About &amp; Updates</string>
+    <string name="watch_quick_tap_hint">Tap to configure Wear Engine</string>
 
     <!-- Delivery Mode -->
     <string name="delivery_mode_title">Delivery Mode</string>
     <string name="delivery_mode_mirror">Mirror</string>
-    <string name="delivery_mode_p2p">P2P Only</string>
+    <string name="delivery_mode_p2p">P2P</string>
     <string name="delivery_mode_both">Both</string>
     <string name="delivery_mode_mirror_desc">Reposts clean alerts for Huawei Health mirroring only.</string>
     <string name="delivery_mode_p2p_desc">Streams JSON directly to the watch app with no notification spam.</string>
@@ -133,4 +146,32 @@
     <string name="qs_tile_desc">Pull down your Honor control center and tap Edit to add the NavBridge tile for one-tap pause and resume while driving.</string>
     <string name="qs_tile_status_active">Relay currently active</string>
     <string name="qs_tile_status_paused">Relay currently paused</string>
+
+    <!-- About & Updates -->
+    <string name="about_description">NavBridge is a lightweight, offline-first navigation relay built for your Huawei Watch GT 6. It captures turn-by-turn cues from Google Maps, Waze, and custom apps, filters countdown noise, and delivers glanceable alerts through Huawei Health mirroring or direct Wear Engine P2P.</string>
+    <string name="about_version_label">Version</string>
+    <string name="about_build_label">Build</string>
+    <string name="about_package_label">Package ID</string>
+    <string name="about_highlights_title">Highlights</string>
+    <string name="about_highlight_offline">Offline-first privacy</string>
+    <string name="about_highlight_milestones">Smart milestone filtering</string>
+    <string name="about_highlight_wear">Watch GT 6 Wear Engine P2P</string>
+    <string name="about_highlight_lanes">Roundabout, exit &amp; lane parsing</string>
+    <string name="section_updates">App Updates</string>
+    <string name="updates_repo_label">Release Source</string>
+    <string name="updates_repo_hint">RJBinu/Navi-bridge</string>
+    <string name="updates_btn_save_repo">Save</string>
+    <string name="updates_btn_check">Check for Updates</string>
+    <string name="updates_btn_checking">Checking…</string>
+    <string name="updates_btn_download">Download Update</string>
+    <string name="updates_btn_cancel">Cancel</string>
+    <string name="updates_btn_install">Install Update</string>
+    <string name="updates_btn_open_release">Open Release</string>
+    <string name="updates_idle_hint">Tap Check for Updates to fetch the latest signed APK release from GitHub.</string>
+    <string name="updates_up_to_date">You are up to date (v%1$s).</string>
+    <string name="updates_available_title">Update available: %1$s</string>
+    <string name="updates_downloading">Downloading %1$s…</string>
+    <string name="updates_downloaded">Download ready. Tap Install Update to finish.</string>
+    <string name="updates_no_apk_asset">No APK file was found in release %1$s.</string>
+    <string name="updates_install_perm_needed">Allow “Install unknown apps” for NavBridge, then tap Install Update again.</string>
 </resources>

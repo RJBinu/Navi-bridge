@@ -105,9 +105,16 @@ fun SectionCard(
     title: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
     trailing: @Composable (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    if (embedded) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            content()
+        }
+        return
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -163,10 +170,76 @@ fun PermissionsStatusCard(
     onOpenBatterySettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val allGranted = permissions.notificationAccessGranted &&
+        permissions.postNotificationsGranted &&
+        permissions.batteryOptimizationIgnored
+    var manuallyExpanded by remember { mutableStateOf(false) }
+    val expanded = !allGranted || manuallyExpanded
+
+    if (!expanded) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.large)
+                .clickable { manuallyExpanded = true }
+                .testTag("permissions_ready_banner"),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.perm_all_ready),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = stringResource(R.string.perm_tap_review),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        return
+    }
+
     SectionCard(
         title = stringResource(R.string.section_permissions),
         icon = Icons.Rounded.Shield,
-        modifier = modifier
+        modifier = modifier,
+        trailing = if (allGranted) {
+            {
+                IconButton(onClick = { manuallyExpanded = false }) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandLess,
+                        contentDescription = "Collapse permissions"
+                    )
+                }
+            }
+        } else {
+            null
+        }
     ) {
         PermissionRow(
             title = stringResource(R.string.perm_notification_access),
@@ -451,12 +524,14 @@ fun FilteringSettingsCard(
     onToggleMilestone: (Int) -> Unit,
     onImmediateArrivalChange: (Boolean) -> Unit,
     onAutoClearOnEndChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false
 ) {
     SectionCard(
         title = stringResource(R.string.section_filtering),
         icon = Icons.Rounded.Tune,
-        modifier = modifier
+        modifier = modifier,
+        embedded = embedded
     ) {
         // Cooldown slider
         Row(
@@ -653,7 +728,8 @@ fun MonitoredAppsCard(
     onAddApp: (String, String?) -> Boolean,
     onClearError: () -> Unit,
     onRemoveCustomApp: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false
 ) {
     var inputText by remember { mutableStateOf("") }
 
@@ -666,7 +742,8 @@ fun MonitoredAppsCard(
     SectionCard(
         title = stringResource(R.string.section_apps),
         icon = Icons.Rounded.Navigation,
-        modifier = modifier
+        modifier = modifier,
+        embedded = embedded
     ) {
         apps.forEachIndexed { index, app ->
             if (index > 0) {
@@ -1164,84 +1241,48 @@ fun MagicOsBatteryTipCard(
 }
 
 @Composable
-fun WearEngineStatusCard(
+fun WearEngineContent(
     wearStatus: WearConnectionStatus,
-    wearEngineEnabled: Boolean,
     wearPermissionGranted: Boolean?,
     peerPkg: String,
     peerFingerprint: String,
     lastPayload: String?,
-    onToggleWearEngine: (Boolean) -> Unit,
     onRequestWearAuth: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onSendTestP2p: () -> Unit,
-    onSavePeerConfig: (String, String) -> Unit,
-    modifier: Modifier = Modifier
+    onSavePeerConfig: (String, String) -> Unit
 ) {
     var pkgInput by remember(peerPkg) { mutableStateOf(peerPkg) }
     var fpInput by remember(peerFingerprint) { mutableStateOf(peerFingerprint) }
-    var showPeerConfig by remember { mutableStateOf(false) }
+    var showPeerConfig by remember { mutableStateOf(peerFingerprint.isBlank()) }
 
-    SectionCard(
-        title = stringResource(R.string.section_wear_engine),
-        icon = Icons.Rounded.Watch,
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.wear_engine_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.wear_engine_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Switch(
-                checked = wearEngineEnabled,
-                onCheckedChange = onToggleWearEngine,
-                modifier = Modifier.testTag("wear_engine_switch")
-            )
-        }
+    val statusText = when (wearStatus) {
+        is WearConnectionStatus.Connected -> stringResource(R.string.wear_status_connected, "${wearStatus.deviceName} (${wearStatus.model})")
+        is WearConnectionStatus.Disconnected -> wearStatus.reason
+        is WearConnectionStatus.PermissionPending -> wearStatus.message
+        WearConnectionStatus.Checking -> stringResource(R.string.wear_status_checking)
+        WearConnectionStatus.Idle -> "Wear Engine ready to connect"
+    }
 
-        Spacer(modifier = Modifier.height(12.dp))
+    val badgeContainer = when (wearStatus) {
+        is WearConnectionStatus.Connected -> MaterialTheme.colorScheme.primaryContainer
+        is WearConnectionStatus.PermissionPending -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
 
-        // Status badge row
-        val statusText = when (wearStatus) {
-            is WearConnectionStatus.Connected -> stringResource(R.string.wear_status_connected, "${wearStatus.deviceName} (${wearStatus.model})")
-            is WearConnectionStatus.Disconnected -> wearStatus.reason
-            is WearConnectionStatus.PermissionPending -> wearStatus.message
-            WearConnectionStatus.Checking -> stringResource(R.string.wear_status_checking)
-            WearConnectionStatus.Idle -> "Wear Engine ready to activate"
-        }
+    val badgeColor = when (wearStatus) {
+        is WearConnectionStatus.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
+        is WearConnectionStatus.PermissionPending -> MaterialTheme.colorScheme.onTertiaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
-        val badgeContainer = when (wearStatus) {
-            is WearConnectionStatus.Connected -> MaterialTheme.colorScheme.primaryContainer
-            is WearConnectionStatus.PermissionPending -> MaterialTheme.colorScheme.tertiaryContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant
-        }
-
-        val badgeColor = when (wearStatus) {
-            is WearConnectionStatus.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
-            is WearConnectionStatus.PermissionPending -> MaterialTheme.colorScheme.onTertiaryContainer
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
-        }
-
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = badgeContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -1267,115 +1308,54 @@ fun WearEngineStatusCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // JSON payload preview box
-        Text(
-            text = stringResource(R.string.wear_payload_label),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = lastPayload ?: stringResource(R.string.wear_payload_sample_placeholder),
-                fontFamily = MonoFontFamily,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                color = if (lastPayload != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(10.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Authorize Watch (DEVICE_MANAGER) button
-        OutlinedButton(
-            onClick = onRequestWearAuth,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("authorize_wear_btn"),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(
-                1.dp,
-                if (wearPermissionGranted == true) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                } else {
-                    MaterialTheme.colorScheme.outline
-                }
-            )
-        ) {
-            Icon(
-                imageVector = if (wearPermissionGranted == true) Icons.Rounded.CheckCircle else Icons.Rounded.Shield,
-                contentDescription = null,
-                tint = if (wearPermissionGranted == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(
-                    if (wearPermissionGranted == true) R.string.wear_btn_authorized else R.string.wear_btn_authorize
-                ),
-                color = if (wearPermissionGranted == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Button(
+                onClick = onRequestWearAuth,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("authorize_wear_btn"),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(
+                    imageVector = if (wearPermissionGranted == true) Icons.Rounded.CheckCircle else Icons.Rounded.Shield,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(
+                        if (wearPermissionGranted == true) R.string.wear_btn_authorized else R.string.wear_btn_authorize
+                    ),
+                    maxLines = 1
+                )
+            }
+
             OutlinedButton(
                 onClick = onRefreshStatus,
                 modifier = Modifier
-                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("refresh_wear_status_btn"),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    contentDescription = stringResource(R.string.wear_btn_refresh),
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.wear_btn_refresh))
-            }
-
-            Button(
-                onClick = onSendTestP2p,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("send_test_p2p_btn"),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.wear_btn_send_p2p))
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
         // Expandable Watch Companion Config (peerPkg + peerFingerprint)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable { showPeerConfig = !showPeerConfig }
-                .padding(vertical = 8.dp)
                 .testTag("wear_peer_config_toggle"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -1387,7 +1367,7 @@ fun WearEngineStatusCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "$peerPkg  •  ${if (peerFingerprint.isBlank()) "Fingerprint not set" else "SHA-256 saved"}",
+                    text = "$peerPkg • ${if (peerFingerprint.isBlank()) "SHA-256 missing" else "SHA-256 saved"}",
                     fontFamily = MonoFontFamily,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1407,10 +1387,7 @@ fun WearEngineStatusCard(
             enter = expandVertically(),
             exit = shrinkVertically()
         ) {
-            Column(
-                modifier = Modifier.padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = pkgInput,
                     onValueChange = { pkgInput = it },
@@ -1457,6 +1434,30 @@ fun WearEngineStatusCard(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(stringResource(R.string.wear_btn_save_peer))
+                }
+            }
+        }
+
+        if (lastPayload != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.wear_payload_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = lastPayload,
+                        fontFamily = MonoFontFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }

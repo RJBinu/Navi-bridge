@@ -6,18 +6,23 @@ import android.content.Context
 import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.AppUpdater
 import com.example.BridgeConfig
 import com.example.BridgeStore
+import com.example.BuildConfig
 import com.example.DeliveryMode
+import com.example.InstallLaunchResult
 import com.example.LogStatus
 import com.example.NavListenerService
 import com.example.NavLogEntry
 import com.example.NavNotifier
 import com.example.NavParser
 import com.example.RelayTileService
+import com.example.UpdateUiState
 import com.example.WatchCuePreview
 import com.example.WearConnectionStatus
 import com.example.WearEngineSender
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,6 +31,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class PermissionStatus(
     val notificationAccessGranted: Boolean = false,
@@ -42,7 +49,8 @@ data class MainUiState(
     val lastSentWearPayload: String? = null,
     val logs: List<NavLogEntry> = emptyList(),
     val lastCue: WatchCuePreview? = null,
-    val packageInputError: String? = null
+    val packageInputError: String? = null,
+    val updateState: UpdateUiState = UpdateUiState.Idle
 )
 
 sealed interface UiFeedbackEvent {
@@ -55,8 +63,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val wearEngineSender = WearEngineSender(application)
     private val _permissions = MutableStateFlow(PermissionStatus())
     private val _packageInputError = MutableStateFlow<String?>(null)
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     private val _events = MutableSharedFlow<UiFeedbackEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<UiFeedbackEvent> = _events.asSharedFlow()
+
+    private var downloadJob: Job? = null
+    private val downloadCancelled = AtomicBoolean(false)
 
     private var sampleCueIndex = 0
 
@@ -72,23 +84,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         BridgeStore.config,
         _permissions,
         BridgeStore.isListenerConnected,
-        combine(wearEngineSender.status, wearEngineSender.deviceManagerAuthorized) { status, auth ->
-            status to auth
+        combine(wearEngineSender.status, wearEngineSender.deviceManagerAuthorized, _updateState) { status, auth, upd ->
+            Triple(status, auth, upd)
         },
         combine(BridgeStore.logs, BridgeStore.lastCue, _packageInputError, wearEngineSender.lastSentPayload) { logs, cue, err, payload ->
             Tuple4(logs, cue, err, payload)
         }
-    ) { config, permissions, connected, wearPair, tuple ->
+    ) { config, permissions, connected, wearTriple, tuple ->
         MainUiState(
             config = config,
             permissions = permissions,
             isListenerConnected = connected,
-            wearStatus = wearPair.first,
-            wearPermissionGranted = wearPair.second,
+            wearStatus = wearTriple.first,
+            wearPermissionGranted = wearTriple.second,
             lastSentWearPayload = tuple.d,
             logs = tuple.a,
             lastCue = tuple.b,
-            packageInputError = tuple.c
+            packageInputError = tuple.c,
+            updateState = wearTriple.third
         )
     }.stateIn(
         scope = viewModelScope,
@@ -282,5 +295,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearLogs() {
         BridgeStore.clearLogs()
+    }
+
+    fun checkForUpdates() {
+        val repo = BridgeConfig.DEFAULT_UPDATE_REPO
+        _updateState.value = UpdateUiState.Checking
+        viewModelScope.launch {
+            _updateState.value = AppUpdater.checkLatestRelease(
+                rawRepo = repo,
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+        }
+    }
+
+    fun downloadUpdate() {
+        val release = when (val current = _updateState.value) {
+            is UpdateUiState.Available -> current.release
+            is UpdateUiState.Error -> return
+            else -> return
+        }
+        if (release.apkDownloadUrl == null) {
+            _updateState.value = UpdateUiState.Error("No APK file found in ${release.tagName}")
+            return
+        }
+
+        downloadCancelled.set(false)
+        downloadJob?.cancel()
+        _updateState.value = UpdateUiState.Downloading(release, 0L, release.apkSizeBytes)
+
+        downloadJob = viewModelScope.launch {
+            val result = AppUpdater.downloadApk(
+                context = getApplication(),
+                release = release,
+                onProgress = { downloaded, total ->
+                    if (!downloadCancelled.get()) {
+                        _updateState.value = UpdateUiState.Downloading(release, downloaded, total)
+                    }
+                },
+                isCancelled = { downloadCancelled.get() }
+            )
+
+            result.onSuccess { apkFile ->
+                _updateState.value = UpdateUiState.Downloaded(release, apkFile)
+                _events.tryEmit(UiFeedbackEvent.ShowMessage("Update downloaded and ready to install"))
+            }.onFailure { err ->
+                if (downloadCancelled.get()) {
+                    _updateState.value = UpdateUiState.Available(release)
+                    _events.tryEmit(UiFeedbackEvent.ShowMessage("Download cancelled"))
+                } else {
+                    _updateState.value = UpdateUiState.Error(
+                        err.message?.takeIf { it.isNotBlank() } ?: "Download failed"
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadCancelled.set(true)
+        downloadJob?.cancel()
+    }
+
+    fun installDownloadedUpdate() {
+        val downloaded = _updateState.value as? UpdateUiState.Downloaded ?: return
+        when (AppUpdater.launchInstaller(getApplication(), downloaded.apkFile)) {
+            InstallLaunchResult.LAUNCHED -> Unit
+            InstallLaunchResult.PERMISSION_REQUIRED -> {
+                _events.tryEmit(
+                    UiFeedbackEvent.ShowMessage(
+                        "Allow Install unknown apps for NavBridge, then tap Install Update again"
+                    )
+                )
+            }
+            InstallLaunchResult.FAILED -> {
+                _events.tryEmit(UiFeedbackEvent.ShowMessage("Could not launch installer"))
+            }
+        }
     }
 }

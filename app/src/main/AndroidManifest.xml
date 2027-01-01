@@ -7,6 +7,12 @@
     <!-- Ensures reliable vibration alert patterns for mirrored watch notifications -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Required for checking and downloading app updates from GitHub Releases -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Required on Android 8+ to launch the system installer for downloaded GitHub APK updates -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Android 11+ package visibility so Wear Engine can discover Huawei Health -->
     <queries>
         <package android:name="com.huawei.health" />
@@ -60,6 +66,17 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Shares downloaded update APKs from app cache with the Android package installer -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 sealed interface WearConnectionStatus {
     data object Idle : WearConnectionStatus
@@ -291,7 +292,7 @@ class WearEngineSender(private val context: Context) {
         }
 
         val cleanPkg = peerPkg.trim()
-        val cleanFp = peerFingerprint.trim()
+        val cleanFp = normalizeFingerprint(peerFingerprint)
 
         try {
             deviceClient.bondedDevices
@@ -312,10 +313,8 @@ class WearEngineSender(private val context: Context) {
                     val sendCallback = object : SendCallback {
                         override fun onSendResult(resultCode: Int) {
                             Log.d(TAG, "P2P send result code: $resultCode")
-                            onComplete?.invoke(
-                                resultCode == 0,
-                                if (resultCode == 0) "Delivered to watch" else "Code $resultCode"
-                            )
+                            val (ok, label) = interpretSendResult(resultCode)
+                            onComplete?.invoke(ok, label)
                         }
 
                         override fun onSendProgress(progress: Long) {
@@ -348,5 +347,33 @@ class WearEngineSender(private val context: Context) {
     companion object {
         private const val TAG = "WearEngineSender"
         const val HUAWEI_HEALTH_PROVIDER = "com.huawei.healthcloud.health.provider"
+        const val CODE_WATCH_APP_NOT_RUNNING = 200
+        const val CODE_WATCH_APP_RUNNING = 201
+        const val CODE_P2P_OTHER_ERROR = 202
+        const val CODE_WATCH_APP_NOT_INSTALLED = 204
+        const val CODE_COMM_FAIL = 206
+        const val CODE_COMM_SUCCESS = 207
+
+        /**
+         * Huawei Wear Engine requires peer SHA-256 fingerprints without colons or spaces.
+         */
+        fun normalizeFingerprint(raw: String): String {
+            return raw.replace(":", "")
+                .replace("-", "")
+                .replace(Regex("""\s+"""), "")
+                .uppercase(Locale.US)
+        }
+
+        fun interpretSendResult(resultCode: Int): Pair<Boolean, String> {
+            return when (resultCode) {
+                CODE_COMM_SUCCESS, 0 -> true to "Delivered to watch"
+                CODE_WATCH_APP_RUNNING -> true to "Watch app running"
+                CODE_WATCH_APP_NOT_RUNNING -> false to "Watch app not open (200)"
+                CODE_WATCH_APP_NOT_INSTALLED -> false to "Watch app not installed (204)"
+                CODE_COMM_FAIL -> false to "Communication failed (206)"
+                CODE_P2P_OTHER_ERROR -> false to "P2P error (202)"
+                else -> false to "Code $resultCode"
+            }
+        }
     }
 }

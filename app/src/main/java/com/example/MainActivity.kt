@@ -41,6 +41,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -78,17 +85,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
 import com.example.ui.UiFeedbackEvent
-import com.example.ui.components.DeliveryModeCard
+import com.example.ui.components.AboutSummaryCard
+import com.example.ui.components.AppUpdatesCard
+import com.example.ui.components.ExpandableSettingsCard
 import com.example.ui.components.FilteringSettingsCard
 import com.example.ui.components.LiveLogCard
-import com.example.ui.components.MagicOsBatteryTipCard
 import com.example.ui.components.MonitoredAppsCard
 import com.example.ui.components.NavBridgeTab
 import com.example.ui.components.PermissionsStatusCard
-import com.example.ui.components.QuickSettingsTileCard
-import com.example.ui.components.RelayControlCard
+import com.example.ui.components.PrimaryRelayCard
+import com.example.ui.components.TipsAndTileContent
 import com.example.ui.components.WatchPreviewCard
-import com.example.ui.components.WearEngineStatusCard
+import com.example.ui.components.WearEngineContent
 import com.example.ui.theme.NavBridgeTheme
 
 class MainActivity : ComponentActivity() {
@@ -111,10 +119,11 @@ fun NavBridgeApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var currentTab by rememberSaveable { mutableStateOf(NavBridgeTab.LIVE) }
+    var currentTab by rememberSaveable { mutableStateOf(NavBridgeTab.HOME) }
+    var expandedSettingsSection by rememberSaveable { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = currentTab != NavBridgeTab.LIVE) {
-        currentTab = NavBridgeTab.LIVE
+    BackHandler(enabled = currentTab != NavBridgeTab.HOME) {
+        currentTab = NavBridgeTab.HOME
     }
 
     val postNotificationLauncher = rememberLauncherForActivityResult(
@@ -123,7 +132,6 @@ fun NavBridgeApp(
         viewModel.refreshPermissions()
     }
 
-    // Automatically refresh permission status when returning from System Settings.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -157,6 +165,11 @@ fun NavBridgeApp(
         }
     }
 
+    val openWatchSettings: () -> Unit = {
+        expandedSettingsSection = "watch"
+        currentTab = NavBridgeTab.SETTINGS
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 700.dp
 
@@ -172,9 +185,8 @@ fun NavBridgeApp(
                         tonalElevation = 0.dp
                     ) {
                         NavBridgeTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
                             NavigationBarItem(
-                                selected = selected,
+                                selected = currentTab == tab,
                                 onClick = { currentTab = tab },
                                 icon = {
                                     Icon(
@@ -265,7 +277,7 @@ fun NavBridgeApp(
                             }
 
                             when (tab) {
-                                NavBridgeTab.LIVE -> {
+                                NavBridgeTab.HOME -> {
                                     if (isWide) {
                                         item(key = "wide_hero") {
                                             Row(
@@ -278,24 +290,20 @@ fun NavBridgeApp(
                                                     isRelayActive = uiState.config.relayEnabled,
                                                     isAccessReady = uiState.permissions.notificationAccessGranted &&
                                                         uiState.permissions.postNotificationsGranted,
-                                                    modifier = Modifier.weight(0.9f)
+                                                    modifier = Modifier.weight(0.85f)
                                                 )
-                                                Column(
-                                                    modifier = Modifier.weight(1.1f),
-                                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                                ) {
-                                                    RelayControlCard(
-                                                        relayEnabled = uiState.config.relayEnabled,
-                                                        hasActiveCue = uiState.lastCue != null,
-                                                        onRelayToggle = viewModel::setRelayEnabled,
-                                                        onSendTestAlert = viewModel::sendTestAlert,
-                                                        onClearCue = viewModel::clearActiveCue
-                                                    )
-                                                    DeliveryModeCard(
-                                                        selectedMode = uiState.config.deliveryMode,
-                                                        onSelectMode = viewModel::setDeliveryMode
-                                                    )
-                                                }
+                                                PrimaryRelayCard(
+                                                    relayEnabled = uiState.config.relayEnabled,
+                                                    hasActiveCue = uiState.lastCue != null,
+                                                    selectedMode = uiState.config.deliveryMode,
+                                                    wearStatus = uiState.wearStatus,
+                                                    onRelayToggle = viewModel::setRelayEnabled,
+                                                    onSelectMode = viewModel::setDeliveryMode,
+                                                    onSendTestAlert = viewModel::sendTestAlert,
+                                                    onClearCue = viewModel::clearActiveCue,
+                                                    onOpenWatchSettings = openWatchSettings,
+                                                    modifier = Modifier.weight(1.15f)
+                                                )
                                             }
                                         }
                                     } else {
@@ -307,19 +315,17 @@ fun NavBridgeApp(
                                                     uiState.permissions.postNotificationsGranted
                                             )
                                         }
-                                        item(key = "relay_control") {
-                                            RelayControlCard(
+                                        item(key = "primary_relay") {
+                                            PrimaryRelayCard(
                                                 relayEnabled = uiState.config.relayEnabled,
                                                 hasActiveCue = uiState.lastCue != null,
-                                                onRelayToggle = viewModel::setRelayEnabled,
-                                                onSendTestAlert = viewModel::sendTestAlert,
-                                                onClearCue = viewModel::clearActiveCue
-                                            )
-                                        }
-                                        item(key = "delivery_mode_live") {
-                                            DeliveryModeCard(
                                                 selectedMode = uiState.config.deliveryMode,
-                                                onSelectMode = viewModel::setDeliveryMode
+                                                wearStatus = uiState.wearStatus,
+                                                onRelayToggle = viewModel::setRelayEnabled,
+                                                onSelectMode = viewModel::setDeliveryMode,
+                                                onSendTestAlert = viewModel::sendTestAlert,
+                                                onClearCue = viewModel::clearActiveCue,
+                                                onOpenWatchSettings = openWatchSettings
                                             )
                                         }
                                     }
@@ -334,70 +340,149 @@ fun NavBridgeApp(
                                     }
                                 }
 
-                                NavBridgeTab.RULES -> {
-                                    item(key = "filtering") {
-                                        FilteringSettingsCard(
-                                            config = uiState.config,
-                                            onCooldownChange = viewModel::setCooldownSeconds,
-                                            onToggleMilestone = viewModel::toggleMilestone,
-                                            onImmediateArrivalChange = viewModel::setImmediateArrivalEnabled,
-                                            onAutoClearOnEndChange = viewModel::setAutoClearOnEnd
-                                        )
-                                    }
-                                    item(key = "apps") {
-                                        MonitoredAppsCard(
-                                            apps = uiState.config.monitoredApps,
-                                            packageInputError = uiState.packageInputError,
-                                            onToggleApp = viewModel::toggleAppEnabled,
-                                            onAddApp = viewModel::addCustomPackage,
-                                            onClearError = viewModel::clearPackageError,
-                                            onRemoveCustomApp = viewModel::removeCustomPackage
-                                        )
-                                    }
-                                    item(key = "magicos") {
-                                        MagicOsBatteryTipCard(
-                                            onOpenBatterySettings = { openBatteryOptimizationSettings(context) }
-                                        )
-                                    }
-                                }
-
-                                NavBridgeTab.WATCH -> {
-                                    item(key = "wear_engine") {
-                                        WearEngineStatusCard(
-                                            wearStatus = uiState.wearStatus,
-                                            wearEngineEnabled = uiState.config.deliveryMode.usesP2p,
-                                            wearPermissionGranted = uiState.wearPermissionGranted,
-                                            peerPkg = uiState.config.wearEnginePeerPkg,
-                                            peerFingerprint = uiState.config.wearEnginePeerFingerprint,
-                                            lastPayload = uiState.lastSentWearPayload,
-                                            onToggleWearEngine = viewModel::setWearEngineEnabled,
-                                            onRequestWearAuth = {
-                                                context.findActivity()?.let(viewModel::requestWearAuthorization)
-                                            },
-                                            onRefreshStatus = viewModel::refreshWearStatus,
-                                            onSendTestP2p = viewModel::sendTestAlert,
-                                            onSavePeerConfig = viewModel::setWearEnginePeerConfig
-                                        )
-                                    }
-                                    item(key = "delivery_mode_watch") {
-                                        DeliveryModeCard(
-                                            selectedMode = uiState.config.deliveryMode,
-                                            onSelectMode = viewModel::setDeliveryMode
-                                        )
-                                    }
-                                    item(key = "qs_tile") {
-                                        QuickSettingsTileCard(
-                                            relayEnabled = uiState.config.relayEnabled
-                                        )
-                                    }
-                                }
-
                                 NavBridgeTab.LOGS -> {
                                     item(key = "logs") {
                                         LiveLogCard(
                                             logs = uiState.logs,
                                             onClearLogs = viewModel::clearLogs
                                         )
+                                    }
+                                }
+
+                                NavBridgeTab.SETTINGS -> {
+                                    val toggleSection: (String) -> Unit = { key ->
+                                        expandedSettingsSection = if (expandedSettingsSection == key) null else key
+                                    }
+
+                                    val enabledAppsCount = uiState.config.monitoredApps.count { it.isEnabled }
+                                    val wearSummary = when (val s = uiState.wearStatus) {
+                                        is WearConnectionStatus.Connected -> "Connected: ${s.deviceName}"
+                                        is WearConnectionStatus.PermissionPending -> "Authorization needed"
+                                        is WearConnectionStatus.Disconnected -> s.reason
+                                        WearConnectionStatus.Checking -> context.getString(R.string.wear_status_checking)
+                                        WearConnectionStatus.Idle -> uiState.config.wearEnginePeerPkg
+                                    }
+                                    val wearNeedsAttention = uiState.config.deliveryMode.usesP2p &&
+                                        uiState.wearStatus is WearConnectionStatus.PermissionPending
+                                    val hasUpdateReady = uiState.updateState is UpdateUiState.Available ||
+                                        uiState.updateState is UpdateUiState.Downloaded
+
+                                    item(key = "settings_watch") {
+                                        ExpandableSettingsCard(
+                                            title = stringResource(R.string.section_wear_engine),
+                                            summary = wearSummary,
+                                            icon = Icons.Rounded.Watch,
+                                            expanded = expandedSettingsSection == "watch",
+                                            onToggle = { toggleSection("watch") },
+                                            accentBadgeColor = if (wearNeedsAttention) {
+                                                MaterialTheme.colorScheme.tertiary
+                                            } else {
+                                                null
+                                            },
+                                            headerTag = "settings_watch_header"
+                                        ) {
+                                            WearEngineContent(
+                                                wearStatus = uiState.wearStatus,
+                                                wearPermissionGranted = uiState.wearPermissionGranted,
+                                                peerPkg = uiState.config.wearEnginePeerPkg,
+                                                peerFingerprint = uiState.config.wearEnginePeerFingerprint,
+                                                lastPayload = uiState.lastSentWearPayload,
+                                                onRequestWearAuth = {
+                                                    context.findActivity()?.let(viewModel::requestWearAuthorization)
+                                                },
+                                                onRefreshStatus = viewModel::refreshWearStatus,
+                                                onSavePeerConfig = viewModel::setWearEnginePeerConfig
+                                            )
+                                        }
+                                    }
+
+                                    item(key = "settings_filtering") {
+                                        val autoClearLabel = if (uiState.config.autoClearOnEnd) "Auto-clear ON" else "Auto-clear OFF"
+                                        ExpandableSettingsCard(
+                                            title = stringResource(R.string.section_alerts_filtering),
+                                            summary = "${uiState.config.cooldownSeconds}s cooldown • ${uiState.config.enabledMilestones.size} marks • $autoClearLabel",
+                                            icon = Icons.Rounded.Tune,
+                                            expanded = expandedSettingsSection == "filtering",
+                                            onToggle = { toggleSection("filtering") },
+                                            headerTag = "settings_filtering_header"
+                                        ) {
+                                            FilteringSettingsCard(
+                                                config = uiState.config,
+                                                onCooldownChange = viewModel::setCooldownSeconds,
+                                                onToggleMilestone = viewModel::toggleMilestone,
+                                                onImmediateArrivalChange = viewModel::setImmediateArrivalEnabled,
+                                                onAutoClearOnEndChange = viewModel::setAutoClearOnEnd,
+                                                embedded = true
+                                            )
+                                        }
+                                    }
+
+                                    item(key = "settings_apps") {
+                                        ExpandableSettingsCard(
+                                            title = stringResource(R.string.section_apps),
+                                            summary = "$enabledAppsCount active • Maps, Waze & custom",
+                                            icon = Icons.Rounded.Navigation,
+                                            expanded = expandedSettingsSection == "apps",
+                                            onToggle = { toggleSection("apps") },
+                                            headerTag = "settings_apps_header"
+                                        ) {
+                                            MonitoredAppsCard(
+                                                apps = uiState.config.monitoredApps,
+                                                packageInputError = uiState.packageInputError,
+                                                onToggleApp = viewModel::toggleAppEnabled,
+                                                onAddApp = viewModel::addCustomPackage,
+                                                onClearError = viewModel::clearPackageError,
+                                                onRemoveCustomApp = viewModel::removeCustomPackage,
+                                                embedded = true
+                                            )
+                                        }
+                                    }
+
+                                    item(key = "settings_tips") {
+                                        ExpandableSettingsCard(
+                                            title = stringResource(R.string.section_tips_tile),
+                                            summary = stringResource(R.string.tips_tile_summary),
+                                            icon = Icons.Outlined.BatteryChargingFull,
+                                            expanded = expandedSettingsSection == "tips",
+                                            onToggle = { toggleSection("tips") },
+                                            headerTag = "settings_tips_header"
+                                        ) {
+                                            TipsAndTileContent(
+                                                relayEnabled = uiState.config.relayEnabled,
+                                                onOpenBatterySettings = { openBatteryOptimizationSettings(context) }
+                                            )
+                                        }
+                                    }
+
+                                    item(key = "settings_about") {
+                                        ExpandableSettingsCard(
+                                            title = stringResource(R.string.section_about_updates),
+                                            summary = "v${BuildConfig.VERSION_NAME} • ${BridgeConfig.DEFAULT_UPDATE_REPO}",
+                                            icon = Icons.Rounded.Info,
+                                            expanded = expandedSettingsSection == "about",
+                                            onToggle = { toggleSection("about") },
+                                            accentBadgeColor = if (hasUpdateReady) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                null
+                                            },
+                                            headerTag = "settings_about_header"
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                                AboutSummaryCard(embedded = true)
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                                AppUpdatesCard(
+                                                    configuredRepo = BridgeConfig.DEFAULT_UPDATE_REPO,
+                                                    updateState = uiState.updateState,
+                                                    onCheckUpdates = viewModel::checkForUpdates,
+                                                    onDownloadUpdate = viewModel::downloadUpdate,
+                                                    onCancelDownload = viewModel::cancelUpdateDownload,
+                                                    onInstallUpdate = viewModel::installDownloadedUpdate,
+                                                    onOpenReleaseUrl = { url -> openExternalUrl(context, url) },
+                                                    embedded = true
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -530,4 +615,12 @@ private fun openBatteryOptimizationSettings(context: Context) {
         }
         runCatching { context.startActivity(fallback) }
     }
+}
+
+private fun openExternalUrl(context: Context, url: String) {
+    if (!url.startsWith("https://")) return
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
 }

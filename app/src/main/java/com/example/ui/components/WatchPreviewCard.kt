@@ -101,10 +101,10 @@ fun WatchPreviewCard(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(228.dp),
+            modifier = Modifier.size(204.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(228.dp)) {
+            Canvas(modifier = Modifier.size(204.dp)) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val outerRadius = size.minDimension / 2f - 4.dp.toPx()
@@ -209,9 +209,9 @@ fun WatchPreviewCard(
             ) { activeCue ->
                 Column(
                     modifier = Modifier
-                        .size(164.dp)
+                        .size(148.dp)
                         .clip(CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 18.dp),
+                        .padding(horizontal = 10.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {

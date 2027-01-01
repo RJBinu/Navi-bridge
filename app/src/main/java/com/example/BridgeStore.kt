@@ -25,6 +25,7 @@ object BridgeStore {
     private const val KEY_WEAR_ENGINE_ENABLED = "wear_engine_enabled"
     private const val KEY_WEAR_ENGINE_PEER_PKG = "wear_engine_peer_pkg"
     private const val KEY_WEAR_ENGINE_PEER_FP = "wear_engine_peer_fp"
+    private const val KEY_UPDATE_REPO = "update_github_repo"
 
     const val MAX_VISIBLE_LOGS = 30
 
@@ -118,6 +119,10 @@ object BridgeStore {
                 wearEnginePeerFingerprint = peerFingerprint.trim()
             )
         }
+    }
+
+    fun setUpdateRepo(repo: String) {
+        updateConfig { it.copy(updateRepo = repo.trim()) }
     }
 
     fun toggleAppEnabled(packageName: String) {
@@ -236,6 +241,10 @@ object BridgeStore {
         val peerPkg = sp.getString(KEY_WEAR_ENGINE_PEER_PKG, BridgeConfig.DEFAULT_WATCH_PEER_PKG)
             ?: BridgeConfig.DEFAULT_WATCH_PEER_PKG
         val peerFp = sp.getString(KEY_WEAR_ENGINE_PEER_FP, "") ?: ""
+        val updateRepo = sp.getString(KEY_UPDATE_REPO, BridgeConfig.DEFAULT_UPDATE_REPO)
+            ?.trim()
+            ?.ifBlank { BridgeConfig.DEFAULT_UPDATE_REPO }
+            ?: BridgeConfig.DEFAULT_UPDATE_REPO
         val appsJson = sp.getString(KEY_MONITORED_APPS, null)
         val apps = parseAppsJson(appsJson) ?: BridgeConfig.DEFAULT_MONITORED_APPS
 
@@ -249,7 +258,8 @@ object BridgeStore {
             monitoredApps = apps,
             wearEngineEnabled = savedMode.usesP2p,
             wearEnginePeerPkg = peerPkg,
-            wearEnginePeerFingerprint = peerFp
+            wearEnginePeerFingerprint = peerFp,
+            updateRepo = updateRepo
         )
     }
 
@@ -274,6 +284,7 @@ object BridgeStore {
             .putBoolean(KEY_WEAR_ENGINE_ENABLED, config.deliveryMode.usesP2p)
             .putString(KEY_WEAR_ENGINE_PEER_PKG, config.wearEnginePeerPkg)
             .putString(KEY_WEAR_ENGINE_PEER_FP, config.wearEnginePeerFingerprint)
+            .putString(KEY_UPDATE_REPO, config.updateRepo)
             .putString(KEY_MONITORED_APPS, array.toString())
             .apply()
     }

@@ -84,13 +84,15 @@ data class BridgeConfig(
     val monitoredApps: List<MonitoredApp> = DEFAULT_MONITORED_APPS,
     val wearEngineEnabled: Boolean = true,
     val wearEnginePeerPkg: String = DEFAULT_WATCH_PEER_PKG,
-    val wearEnginePeerFingerprint: String = ""
+    val wearEnginePeerFingerprint: String = "",
+    val updateRepo: String = DEFAULT_UPDATE_REPO
 ) {
     companion object {
         const val DEFAULT_COOLDOWN_SECONDS = 5
         const val MIN_COOLDOWN_SECONDS = 0
         const val MAX_COOLDOWN_SECONDS = 20
         const val DEFAULT_WATCH_PEER_PKG = "com.rj.navbridge.watch"
+        const val DEFAULT_UPDATE_REPO = "RJBinu/Navi-bridge"
 
         val ALL_MILESTONES = listOf(500, 200, 100, 50)
         val DEFAULT_MILESTONES = setOf(500, 200, 100, 50)
