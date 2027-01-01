@@ -62,4 +62,46 @@ class AppUpdaterTest {
         assertEquals("12.0 MB", AppUpdater.formatBytes(release.apkSizeBytes))
         assertTrue(release.apkDownloadUrl!!.startsWith("https://"))
     }
+
+    @Test
+    fun `picks newest non-draft release with APK asset from releases array fallback`() {
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.0.9",
+                "draft": true,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "navbridge 1.0.9.apk",
+                    "browser_download_url": "https://github.com/RJBinu/Navi-bridge/releases/download/v1.0.9/navbridge%201.0.9.apk",
+                    "size": 1000
+                  }
+                ]
+              },
+              {
+                "tag_name": "v1.0.8",
+                "draft": false,
+                "prerelease": true,
+                "assets": []
+              },
+              {
+                "tag_name": "v1.0.7",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "navbridge 1.0.7.apk",
+                    "browser_download_url": "https://github.com/RJBinu/Navi-bridge/releases/download/v1.0.7/navbridge%201.0.7.apk",
+                    "size": 2048
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val selected = AppUpdater.parseLatestFromReleasesArray(releasesJson)
+        assertEquals("v1.0.7", selected?.tagName)
+        assertEquals("navbridge 1.0.7.apk", selected?.apkName)
+    }
 }

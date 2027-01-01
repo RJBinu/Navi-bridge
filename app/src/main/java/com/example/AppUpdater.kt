@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -121,40 +122,112 @@ object AppUpdater {
         val repoSlug = normalizeRepo(rawRepo)
             ?: return@withContext UpdateUiState.Error("Enter a valid GitHub repo (e.g. owner/navbridge)")
 
-        val apiUrl = "https://api.github.com/repos/$repoSlug/releases/latest"
+        val latestRes = fetchGitHubGet(
+            url = "https://api.github.com/repos/$repoSlug/releases/latest",
+            currentVersion = currentVersion
+        )
+
+        val release: GitHubReleaseInfo = when {
+            latestRes.code in 200..299 -> {
+                runCatching { parseReleaseJson(latestRes.body) }
+                    .getOrElse { return@withContext UpdateUiState.Error("Invalid release response from GitHub") }
+            }
+            latestRes.code == HttpURLConnection.HTTP_FORBIDDEN -> {
+                return@withContext UpdateUiState.Error("GitHub rate limit reached or repository is private")
+            }
+            latestRes.code == HttpURLConnection.HTTP_NOT_FOUND -> {
+                // /releases/latest returns 404 both for private repos AND when only pre-releases/drafts exist.
+                val listRes = fetchGitHubGet(
+                    url = "https://api.github.com/repos/$repoSlug/releases?per_page=10",
+                    currentVersion = currentVersion
+                )
+                when {
+                    listRes.code in 200..299 -> {
+                        val parsed = runCatching { parseLatestFromReleasesArray(listRes.body) }.getOrNull()
+                        parsed ?: return@withContext UpdateUiState.Error(
+                            "No published releases yet in $repoSlug. Run the Build APK workflow first."
+                        )
+                    }
+                    listRes.code == HttpURLConnection.HTTP_FORBIDDEN -> {
+                        return@withContext UpdateUiState.Error("GitHub rate limit reached or repository is private")
+                    }
+                    listRes.code == HttpURLConnection.HTTP_NOT_FOUND -> {
+                        return@withContext UpdateUiState.Error(
+                            "Cannot access $repoSlug. Make sure the GitHub repository is Public (private repos block in-app update checks)."
+                        )
+                    }
+                    listRes.errorMessage != null -> {
+                        return@withContext UpdateUiState.Error(listRes.errorMessage)
+                    }
+                    else -> {
+                        return@withContext UpdateUiState.Error("GitHub returned HTTP ${listRes.code}")
+                    }
+                }
+            }
+            latestRes.errorMessage != null -> {
+                return@withContext UpdateUiState.Error(latestRes.errorMessage)
+            }
+            else -> {
+                return@withContext UpdateUiState.Error("GitHub returned HTTP ${latestRes.code}")
+            }
+        }
+
+        if (compareVersions(release.versionName, currentVersion) > 0) {
+            UpdateUiState.Available(release)
+        } else {
+            UpdateUiState.UpToDate(currentVersion = currentVersion, latestVersion = release.versionName)
+        }
+    }
+
+    private data class HttpFetchResult(
+        val code: Int,
+        val body: String = "",
+        val errorMessage: String? = null
+    )
+
+    private fun fetchGitHubGet(url: String, currentVersion: String): HttpFetchResult {
         var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "NavBridge-Android/${currentVersion}")
+                setRequestProperty("User-Agent", "NavBridge-Android/$currentVersion")
             }
-
             val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                return@withContext UpdateUiState.Error("No published releases found for $repoSlug")
-            }
-            if (code == HttpURLConnection.HTTP_FORBIDDEN) {
-                return@withContext UpdateUiState.Error("GitHub rate limit reached or repository is private")
-            }
-            if (code !in 200..299) {
-                return@withContext UpdateUiState.Error("GitHub returned HTTP $code")
-            }
-
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val release = parseReleaseJson(body)
-            if (compareVersions(release.versionName, currentVersion) > 0) {
-                UpdateUiState.Available(release)
+            val body = if (code in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
             } else {
-                UpdateUiState.UpToDate(currentVersion = currentVersion, latestVersion = release.versionName)
+                ""
             }
+            HttpFetchResult(code = code, body = body)
         } catch (e: Exception) {
-            UpdateUiState.Error(e.message?.takeIf { it.isNotBlank() } ?: "Could not reach GitHub")
+            HttpFetchResult(
+                code = -1,
+                errorMessage = e.message?.takeIf { it.isNotBlank() } ?: "Could not reach GitHub"
+            )
         } finally {
             conn?.disconnect()
         }
+    }
+
+    fun parseLatestFromReleasesArray(rawJson: String): GitHubReleaseInfo? {
+        val array = JSONArray(rawJson)
+        val candidates = mutableListOf<GitHubReleaseInfo>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            candidates += parseReleaseJson(obj.toString())
+        }
+        if (candidates.isEmpty()) return null
+        // Prefer releases that include a downloadable APK, then pick the highest semantic version.
+        return candidates
+            .sortedWith(
+                compareByDescending<GitHubReleaseInfo> { it.apkDownloadUrl != null }
+                    .thenComparator { a, b -> compareVersions(b.versionName, a.versionName) }
+            )
+            .firstOrNull()
     }
 
     fun parseReleaseJson(rawJson: String): GitHubReleaseInfo {
