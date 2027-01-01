@@ -130,8 +130,11 @@ class NavListenerService : NotificationListenerService() {
                 laneHint = cue.laneHint
             )
         } else {
-            // Stream silent countdown updates to watch companion app (buzz = false)
-            if (mode.usesP2p && decision.status == LogStatus.SKIPPED_FILTER) {
+            // Stream throttled silent countdown updates to watch companion app (buzz = false)
+            if (mode.usesP2p &&
+                decision.status == LogStatus.SKIPPED_FILTER &&
+                filterEngine.shouldSendSilentP2pUpdate(config = config, nowMs = nowMs)
+            ) {
                 wearEngineSender.sendNavCue(
                     cue = cue,
                     buzz = false,

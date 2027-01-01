@@ -17,6 +17,7 @@ object BridgeStore {
     private const val PREFS_NAME = "nav_bridge_prefs"
     private const val KEY_RELAY_ENABLED = "relay_enabled"
     private const val KEY_COOLDOWN_SECONDS = "cooldown_seconds"
+    private const val KEY_P2P_COUNTDOWN_INTERVAL = "p2p_countdown_interval_seconds"
     private const val KEY_MILESTONES = "enabled_milestones"
     private const val KEY_IMMEDIATE_ARRIVAL = "immediate_arrival"
     private const val KEY_AUTO_CLEAR_ON_END = "auto_clear_on_end"
@@ -26,6 +27,7 @@ object BridgeStore {
     private const val KEY_WEAR_ENGINE_PEER_PKG = "wear_engine_peer_pkg"
     private const val KEY_WEAR_ENGINE_PEER_FP = "wear_engine_peer_fp"
     private const val KEY_UPDATE_REPO = "update_github_repo"
+    private const val KEY_LOGS_JSON = "relay_logs_json"
 
     const val MAX_VISIBLE_LOGS = 30
 
@@ -52,6 +54,12 @@ object BridgeStore {
             val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
             _config.value = loadConfig(sp)
+            val savedLogs = loadLogs(sp)
+            if (savedLogs.isNotEmpty()) {
+                _logs.value = savedLogs
+                val maxId = savedLogs.maxOf { it.id }
+                nextLogId.set(maxId + 1L)
+            }
         }
     }
 
@@ -69,6 +77,14 @@ object BridgeStore {
             BridgeConfig.MAX_COOLDOWN_SECONDS
         )
         updateConfig { it.copy(cooldownSeconds = clamped) }
+    }
+
+    fun setP2pCountdownIntervalSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(
+            BridgeConfig.MIN_P2P_COUNTDOWN_INTERVAL_SECONDS,
+            BridgeConfig.MAX_P2P_COUNTDOWN_INTERVAL_SECONDS
+        )
+        updateConfig { it.copy(p2pCountdownIntervalSeconds = clamped) }
     }
 
     fun toggleMilestone(meters: Int) {
@@ -191,6 +207,7 @@ object BridgeStore {
         )
         val updated = (listOf(entry) + _logs.value).take(MAX_VISIBLE_LOGS)
         _logs.value = updated
+        prefs?.let { saveLogs(it, updated) }
 
         if (updatePreview) {
             _lastCue.value = WatchCuePreview(
@@ -209,6 +226,7 @@ object BridgeStore {
 
     fun clearLogs() {
         _logs.value = emptyList()
+        prefs?.edit()?.remove(KEY_LOGS_JSON)?.apply()
     }
 
     fun clearPreview() {
@@ -229,6 +247,13 @@ object BridgeStore {
         val relayEnabled = sp.getBoolean(KEY_RELAY_ENABLED, true)
         val cooldown = sp.getInt(KEY_COOLDOWN_SECONDS, BridgeConfig.DEFAULT_COOLDOWN_SECONDS)
             .coerceIn(BridgeConfig.MIN_COOLDOWN_SECONDS, BridgeConfig.MAX_COOLDOWN_SECONDS)
+        val p2pInterval = sp.getInt(
+            KEY_P2P_COUNTDOWN_INTERVAL,
+            BridgeConfig.DEFAULT_P2P_COUNTDOWN_INTERVAL_SECONDS
+        ).coerceIn(
+            BridgeConfig.MIN_P2P_COUNTDOWN_INTERVAL_SECONDS,
+            BridgeConfig.MAX_P2P_COUNTDOWN_INTERVAL_SECONDS
+        )
         val savedMilestones = sp.getStringSet(KEY_MILESTONES, null)
             ?.mapNotNull { it.toIntOrNull() }
             ?.toSet()
@@ -251,6 +276,7 @@ object BridgeStore {
         return BridgeConfig(
             relayEnabled = relayEnabled,
             cooldownSeconds = cooldown,
+            p2pCountdownIntervalSeconds = p2pInterval,
             enabledMilestones = savedMilestones,
             immediateArrivalEnabled = immediateArrival,
             autoClearOnEnd = autoClearOnEnd,
@@ -277,6 +303,7 @@ object BridgeStore {
         sp.edit()
             .putBoolean(KEY_RELAY_ENABLED, config.relayEnabled)
             .putInt(KEY_COOLDOWN_SECONDS, config.cooldownSeconds)
+            .putInt(KEY_P2P_COUNTDOWN_INTERVAL, config.p2pCountdownIntervalSeconds)
             .putStringSet(KEY_MILESTONES, config.enabledMilestones.map { it.toString() }.toSet())
             .putBoolean(KEY_IMMEDIATE_ARRIVAL, config.immediateArrivalEnabled)
             .putBoolean(KEY_AUTO_CLEAR_ON_END, config.autoClearOnEnd)
@@ -287,6 +314,51 @@ object BridgeStore {
             .putString(KEY_UPDATE_REPO, config.updateRepo)
             .putString(KEY_MONITORED_APPS, array.toString())
             .apply()
+    }
+
+    private fun saveLogs(sp: SharedPreferences, logs: List<NavLogEntry>) {
+        val array = JSONArray()
+        logs.take(MAX_VISIBLE_LOGS).forEach { entry ->
+            array.put(
+                JSONObject()
+                    .put("id", entry.id)
+                    .put("ts", entry.timestampMs)
+                    .put("src", entry.sourceLabel)
+                    .put("arrow", entry.arrow)
+                    .put("title", entry.formattedTitle)
+                    .put("body", entry.formattedBody)
+                    .put("status", entry.status.name)
+                    .put("reason", entry.reason)
+            )
+        }
+        sp.edit().putString(KEY_LOGS_JSON, array.toString()).apply()
+    }
+
+    private fun loadLogs(sp: SharedPreferences): List<NavLogEntry> {
+        val raw = sp.getString(KEY_LOGS_JSON, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val statusName = obj.optString("status")
+                    val status = LogStatus.entries.firstOrNull { it.name == statusName }
+                        ?: LogStatus.FORWARDED
+                    add(
+                        NavLogEntry(
+                            id = obj.optLong("id", (i + 1).toLong()),
+                            timestampMs = obj.optLong("ts", 0L),
+                            sourceLabel = obj.optString("src"),
+                            arrow = obj.optString("arrow", "➤"),
+                            formattedTitle = obj.optString("title"),
+                            formattedBody = obj.optString("body"),
+                            status = status,
+                            reason = obj.optString("reason")
+                        )
+                    )
+                }
+            }.take(MAX_VISIBLE_LOGS)
+        }.getOrDefault(emptyList())
     }
 
     private fun parseAppsJson(raw: String?): List<MonitoredApp>? {

@@ -31,4 +31,28 @@ class WearEngineHelperTest {
         assertFalse(ok206)
         assertTrue(msg206.contains("206"))
     }
+
+    @Test
+    fun `interprets Huawei Wear Engine ping handshake codes accurately`() {
+        val (status202, msg202) = WearEngineSender.interpretPingResult(202)
+        assertEquals(DiagnosticStatus.OK, status202)
+        assertTrue(msg202.contains("202"))
+
+        val (status201, msg201) = WearEngineSender.interpretPingResult(201)
+        assertEquals(DiagnosticStatus.WARN, status201)
+        assertTrue(msg201.contains("201"))
+
+        val (status200, msg200) = WearEngineSender.interpretPingResult(200)
+        assertEquals(DiagnosticStatus.WARN, status200)
+        assertTrue(msg200.contains("200"))
+
+        val (status12, msg12) = WearEngineSender.interpretPingResult(12)
+        assertEquals(DiagnosticStatus.FAIL, status12)
+        assertTrue(msg12.contains("12"))
+    }
+
+    @Test
+    fun `default watch peer package matches com rj navbridge watch`() {
+        assertEquals("com.rj.navbridge.watch", BridgeConfig.DEFAULT_WATCH_PEER_PKG)
+    }
 }

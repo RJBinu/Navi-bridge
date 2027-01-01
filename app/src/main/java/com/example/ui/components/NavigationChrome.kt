@@ -61,7 +61,7 @@ import com.example.R
 import com.example.WearConnectionStatus
 
 /**
- * Simplified three-tab navigation shell preserving every NavBridge feature.
+ * Top-level destinations opened from the Home header icons (Settings gear and Logs icon).
  */
 enum class NavBridgeTab(
     @StringRes val labelRes: Int,

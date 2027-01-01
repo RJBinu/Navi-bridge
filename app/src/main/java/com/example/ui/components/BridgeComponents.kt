@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -521,6 +522,7 @@ fun RelayControlCard(
 fun FilteringSettingsCard(
     config: BridgeConfig,
     onCooldownChange: (Int) -> Unit,
+    onP2pIntervalChange: (Int) -> Unit,
     onToggleMilestone: (Int) -> Unit,
     onImmediateArrivalChange: (Boolean) -> Unit,
     onAutoClearOnEndChange: (Boolean) -> Unit,
@@ -582,6 +584,62 @@ fun FilteringSettingsCard(
             Text("0s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("5s default", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("20s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 14.dp),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+
+        // Silent P2P countdown interval throttle slider (battery efficiency)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.p2p_interval_label),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = stringResource(R.string.cooldown_value_fmt, config.p2pCountdownIntervalSeconds),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.p2p_interval_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Slider(
+            value = config.p2pCountdownIntervalSeconds.toFloat(),
+            onValueChange = { onP2pIntervalChange(it.roundToInt()) },
+            valueRange = BridgeConfig.MIN_P2P_COUNTDOWN_INTERVAL_SECONDS.toFloat()..BridgeConfig.MAX_P2P_COUNTDOWN_INTERVAL_SECONDS.toFloat(),
+            steps = BridgeConfig.MAX_P2P_COUNTDOWN_INTERVAL_SECONDS - BridgeConfig.MIN_P2P_COUNTDOWN_INTERVAL_SECONDS - 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("p2p_interval_slider"),
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("1s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("3s default", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("10s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         HorizontalDivider(
@@ -926,7 +984,9 @@ fun MonitoredAppsCard(
 fun LiveLogCard(
     logs: List<NavLogEntry>,
     onClearLogs: () -> Unit,
-    modifier: Modifier = Modifier
+    onCopyReport: () -> Unit,
+    modifier: Modifier = Modifier,
+    embedded: Boolean = false
 ) {
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     var activeFilter by remember { mutableStateOf("ALL") }
@@ -952,25 +1012,84 @@ fun LiveLogCard(
         title = stringResource(R.string.section_log),
         icon = Icons.Rounded.History,
         modifier = modifier,
+        embedded = embedded,
         trailing = {
-            if (logs.isNotEmpty()) {
-                TextButton(
-                    onClick = onClearLogs,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("clear_logs_button")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onCopyReport,
+                    modifier = Modifier.testTag("copy_diagnostics_report_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = stringResource(R.string.btn_copy_report),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.btn_clear))
+                }
+                if (logs.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearLogs,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("clear_logs_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.btn_clear))
+                    }
                 }
             }
         }
     ) {
+        if (embedded) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onCopyReport,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_diagnostics_report_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.btn_copy_report),
+                        maxLines = 1
+                    )
+                }
+                if (logs.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearLogs,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("clear_logs_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.btn_clear))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
         if (logs.isEmpty()) {
             Column(
                 modifier = Modifier

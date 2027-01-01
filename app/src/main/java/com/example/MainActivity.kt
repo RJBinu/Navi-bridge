@@ -2,6 +2,8 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -42,20 +44,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -76,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -96,6 +99,7 @@ import com.example.ui.components.PermissionsStatusCard
 import com.example.ui.components.PrimaryRelayCard
 import com.example.ui.components.TipsAndTileContent
 import com.example.ui.components.WatchPreviewCard
+import com.example.ui.components.WearDiagnosticsCard
 import com.example.ui.components.WearEngineContent
 import com.example.ui.theme.NavBridgeTheme
 
@@ -170,6 +174,9 @@ fun NavBridgeApp(
         currentTab = NavBridgeTab.SETTINGS
     }
 
+    val hasUpdateBadge = uiState.updateState is UpdateUiState.Available ||
+        uiState.updateState is UpdateUiState.Downloaded
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 700.dp
 
@@ -177,104 +184,46 @@ fun NavBridgeApp(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                if (!isWide) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        NavBridgeTab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = currentTab == tab,
-                                onClick = { currentTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(tab.labelRes),
-                                        maxLines = 1
-                                    )
-                                },
-                                modifier = Modifier.testTag(tab.testTag),
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-                    }
-                }
-            }
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
         ) { innerPadding ->
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (isWide) {
-                    NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.surface
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "dashboard_tab_transition"
+                ) { tab ->
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = if (isWide) 880.dp else 600.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        NavBridgeTab.entries.forEach { tab ->
-                            NavigationRailItem(
-                                selected = currentTab == tab,
-                                onClick = { currentTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(tab.labelRes),
-                                        maxLines = 1
-                                    )
-                                },
-                                modifier = Modifier.testTag(tab.testTag),
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        item(key = "header") {
+                            when (tab) {
+                                NavBridgeTab.SETTINGS -> SubScreenHeader(
+                                    title = stringResource(R.string.tab_settings),
+                                    backTestTag = "settings_back_button",
+                                    onBack = { currentTab = NavBridgeTab.HOME }
                                 )
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                        label = "dashboard_tab_transition"
-                    ) { tab ->
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .widthIn(max = if (isWide) 880.dp else 600.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            item(key = "header") {
-                                NavBridgeHeader(uiState = uiState)
+                                NavBridgeTab.LOGS -> SubScreenHeader(
+                                    title = stringResource(R.string.tab_logs),
+                                    backTestTag = "logs_back_button",
+                                    onBack = { currentTab = NavBridgeTab.HOME }
+                                )
+                                NavBridgeTab.HOME -> NavBridgeHeader(
+                                    uiState = uiState,
+                                    hasUpdateBadge = hasUpdateBadge,
+                                    onOpenSettings = { currentTab = NavBridgeTab.SETTINGS },
+                                    onOpenLogs = { currentTab = NavBridgeTab.LOGS }
+                                )
                             }
+                        }
 
                             when (tab) {
                                 NavBridgeTab.HOME -> {
@@ -330,6 +279,15 @@ fun NavBridgeApp(
                                         }
                                     }
 
+                                    item(key = "wear_diagnostics") {
+                                        WearDiagnosticsCard(
+                                            peerPkg = uiState.config.wearEnginePeerPkg,
+                                            diagnostics = uiState.wearDiagnostics,
+                                            onRunHandshakeTest = viewModel::runWearDiagnostics,
+                                            onResetPeerPackage = viewModel::resetPeerPackageToDefault
+                                        )
+                                    }
+
                                     item(key = "permissions") {
                                         PermissionsStatusCard(
                                             permissions = uiState.permissions,
@@ -344,7 +302,11 @@ fun NavBridgeApp(
                                     item(key = "logs") {
                                         LiveLogCard(
                                             logs = uiState.logs,
-                                            onClearLogs = viewModel::clearLogs
+                                            onClearLogs = viewModel::clearLogs,
+                                            onCopyReport = {
+                                                val report = viewModel.buildDiagnosticsReport()
+                                                copyToClipboard(context, "NavBridge Diagnostics", report)
+                                            }
                                         )
                                     }
                                 }
@@ -400,7 +362,7 @@ fun NavBridgeApp(
                                         val autoClearLabel = if (uiState.config.autoClearOnEnd) "Auto-clear ON" else "Auto-clear OFF"
                                         ExpandableSettingsCard(
                                             title = stringResource(R.string.section_alerts_filtering),
-                                            summary = "${uiState.config.cooldownSeconds}s cooldown • ${uiState.config.enabledMilestones.size} marks • $autoClearLabel",
+                                            summary = "${uiState.config.cooldownSeconds}s cooldown • ${uiState.config.p2pCountdownIntervalSeconds}s P2P • $autoClearLabel",
                                             icon = Icons.Rounded.Tune,
                                             expanded = expandedSettingsSection == "filtering",
                                             onToggle = { toggleSection("filtering") },
@@ -409,6 +371,7 @@ fun NavBridgeApp(
                                             FilteringSettingsCard(
                                                 config = uiState.config,
                                                 onCooldownChange = viewModel::setCooldownSeconds,
+                                                onP2pIntervalChange = viewModel::setP2pCountdownIntervalSeconds,
                                                 onToggleMilestone = viewModel::toggleMilestone,
                                                 onImmediateArrivalChange = viewModel::setImmediateArrivalEnabled,
                                                 onAutoClearOnEndChange = viewModel::setAutoClearOnEnd,
@@ -487,9 +450,8 @@ fun NavBridgeApp(
                                 }
                             }
 
-                            item(key = "bottom_spacer") {
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
+                        item(key = "bottom_spacer") {
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     }
                 }
@@ -499,7 +461,43 @@ fun NavBridgeApp(
 }
 
 @Composable
-private fun NavBridgeHeader(uiState: MainUiState) {
+private fun SubScreenHeader(
+    title: String,
+    backTestTag: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag(backTestTag)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.tab_home),
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+    }
+}
+
+@Composable
+private fun NavBridgeHeader(
+    uiState: MainUiState,
+    hasUpdateBadge: Boolean,
+    onOpenSettings: () -> Unit,
+    onOpenLogs: () -> Unit
+) {
     val accessReady = uiState.permissions.notificationAccessGranted &&
         uiState.permissions.postNotificationsGranted
     val isLive = uiState.config.relayEnabled && accessReady
@@ -535,37 +533,80 @@ private fun NavBridgeHeader(uiState: MainUiState) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = stringResource(R.string.app_subtitle),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Surface(
-            shape = RoundedCornerShape(99.dp),
-            color = badgeContainer
+        Row(
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = badgeContainer
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeText,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenLogs,
+                modifier = Modifier.testTag("tab_logs")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = stringResource(R.string.tab_logs),
+                    tint = MaterialTheme.colorScheme.onBackground
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeText
-                )
+            }
+
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("tab_settings")
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (hasUpdateBadge) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("settings_update_badge")
+                            )
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.tab_settings),
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
             }
         }
     }
@@ -623,4 +664,14 @@ private fun openExternalUrl(context: Context, url: String) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    android.widget.Toast.makeText(
+        context,
+        context.getString(R.string.toast_report_copied),
+        android.widget.Toast.LENGTH_SHORT
+    ).show()
 }

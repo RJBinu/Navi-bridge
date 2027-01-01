@@ -52,6 +52,8 @@
     <string name="milestone_50m">50m</string>
     <string name="immediate_arrival_title">Immediate “Now / Arrive” alerts</string>
     <string name="immediate_arrival_desc">Always trigger vibration on arrival or immediate turn cues</string>
+    <string name="p2p_interval_label">Silent P2P Countdown Interval</string>
+    <string name="p2p_interval_desc">Throttles non-buzzing Bluetooth distance updates between turns to save Watch GT 6 battery.</string>
 
     <!-- Monitored Apps -->
     <string name="section_apps">Monitored Navigation Apps</string>
@@ -72,6 +74,8 @@
     <string name="log_filter_sent">Sent</string>
     <string name="log_filter_filtered">Filtered</string>
     <string name="btn_clear">Clear</string>
+    <string name="btn_copy_report">Copy Report</string>
+    <string name="toast_report_copied">Diagnostics report copied</string>
     <string name="log_empty_title">No cues captured yet</string>
     <string name="log_empty_desc">Tap Send Test Alert above to verify Huawei Health mirroring, or begin a route in Maps or Waze.</string>
 
@@ -174,4 +178,23 @@
     <string name="updates_downloaded">Download ready. Tap Install Update to finish.</string>
     <string name="updates_no_apk_asset">No APK file was found in release %1$s.</string>
     <string name="updates_install_perm_needed">Allow “Install unknown apps” for NavBridge, then tap Install Update again.</string>
+
+    <!-- Wear Engine Diagnostics -->
+    <string name="section_wear_diagnostics">Wear Engine Diagnostics</string>
+    <string name="diag_peer_label">Peer Package</string>
+    <string name="diag_peer_match">Matches expected</string>
+    <string name="diag_peer_mismatch">Expected %1$s</string>
+    <string name="diag_btn_reset_peer">Reset</string>
+    <string name="diag_check_provider">Huawei Health Provider</string>
+    <string name="diag_check_auth">DEVICE_MANAGER Auth</string>
+    <string name="diag_check_watch">Paired Watch</string>
+    <string name="diag_check_handshake">Watch Handshake (Ping)</string>
+    <string name="diag_btn_run">Run Handshake Test</string>
+    <string name="diag_btn_running">Testing…</string>
+    <string name="diag_status_idle">Ready</string>
+    <string name="diag_status_running">Testing</string>
+    <string name="diag_status_pass">Pass</string>
+    <string name="diag_status_warn">Check</string>
+    <string name="diag_status_fail">Failed</string>
+    <string name="diag_hint_idle">Tap Run Handshake Test to verify Huawei Health, auth, watch pairing, and live ping.</string>
 </resources>

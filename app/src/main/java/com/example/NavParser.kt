@@ -20,6 +20,7 @@ data class ParsedNavCue(
     val timeLeft: String = "",
     val exitNumber: String = "",
     val laneHint: String = "",
+    val alertType: String = "",
     val isImmediate: Boolean,
     val isArrival: Boolean,
     val arrow: String,
@@ -31,7 +32,7 @@ data class ParsedNavCue(
 ) {
     /**
      * Compact JSON payload for Huawei Watch GT 6 companion app:
-     * { etaTime, timeLeft, arrowSymbol, distance, street, buzz, (optional) exit, lane }
+     * { etaTime, timeLeft, arrowSymbol, distance, street, buzz, (optional) exit, lane, alert }
      */
     fun toWearPayload(buzz: Boolean): JSONObject {
         return JSONObject().apply {
@@ -43,6 +44,7 @@ data class ParsedNavCue(
             put("buzz", buzz)
             if (exitNumber.isNotEmpty()) put("exit", exitNumber)
             if (laneHint.isNotEmpty()) put("lane", laneHint)
+            if (alertType.isNotEmpty()) put("alert", alertType)
         }
     }
 
@@ -139,7 +141,8 @@ object NavParser {
     private data class ManeuverInfo(
         val arrow: String,
         val actionLabel: String,
-        val exitNumber: String = ""
+        val exitNumber: String = "",
+        val alertType: String = ""
     )
 
     fun parse(
@@ -219,6 +222,7 @@ object NavParser {
             timeLeft = timeLeft,
             exitNumber = maneuver.exitNumber,
             laneHint = laneHint,
+            alertType = maneuver.alertType,
             isImmediate = isImmediate,
             isArrival = isArrival,
             arrow = maneuver.arrow,
@@ -273,6 +277,10 @@ object NavParser {
         if (isArrival) {
             return ManeuverInfo("◎", "Arrive")
         }
+        // Explicit Waze / Maps safety alerts checked before generic left/right matching
+        // so phrases like "Hazard on road right side" aren't misread as a turn instruction.
+        classifySafetyAlert(lower)?.let { return it }
+
         if (lower.contains("u-turn") || lower.contains("u turn") || lower.contains("uturn")) {
             return ManeuverInfo("↶", "U-Turn")
         }
@@ -338,6 +346,33 @@ object NavParser {
             return ManeuverInfo("↑", "Straight")
         }
         return ManeuverInfo("➤", "Proceed")
+    }
+
+    private fun classifySafetyAlert(lower: String): ManeuverInfo? {
+        return when {
+            lower.contains("red light camera") || lower.contains("red-light camera") ->
+                ManeuverInfo("◆", "Red Light Camera", alertType = "red_light_camera")
+            lower.contains("speed camera") || lower.contains("speed trap") ||
+                lower.contains("mobile camera") || lower.contains("speed check") ->
+                ManeuverInfo("◆", "Speed Camera", alertType = "speed_camera")
+            Regex("""\bpolice\s+(ahead|reported|nearby|spotted)\b""").containsMatchIn(lower) ||
+                lower.contains("watch for police") ->
+                ManeuverInfo("◈", "Police Ahead", alertType = "police")
+            lower.contains("road closed") || lower.contains("road closure") ->
+                ManeuverInfo("⊘", "Road Closed", alertType = "road_closed")
+            lower.contains("hazard ahead") || lower.contains("hazard reported") ||
+                lower.contains("object on road") || lower.contains("stopped vehicle") ||
+                lower.contains("vehicle stopped") || lower.contains("car stopped") ||
+                lower.contains("debris on road") || lower.contains("pothole ahead") ||
+                lower.contains("accident ahead") || lower.contains("crash ahead") ||
+                lower.contains("crash reported") || lower.contains("animal on road") ||
+                lower.contains("construction ahead") || lower.contains("roadwork ahead") ->
+                ManeuverInfo("▲", "Hazard Ahead", alertType = "hazard")
+            lower.contains("heavy traffic") || lower.contains("traffic jam") ||
+                lower.contains("standstill traffic") || lower.contains("slowdown ahead") ->
+                ManeuverInfo("≡", "Heavy Traffic", alertType = "traffic")
+            else -> null
+        }
     }
 
     private fun extractLaneHint(combined: String): String {
@@ -466,6 +501,7 @@ class NavFilterEngine(
 
     private val stateByPackage = mutableMapOf<String, TrackState>()
     private var lastForwardedAtMs: Long = 0L
+    private var lastSilentP2pSentAtMs: Long = 0L
 
     fun evaluate(
         packageName: String,
@@ -511,10 +547,12 @@ class NavFilterEngine(
             }
             stateByPackage[packageName] = nextState
             lastForwardedAtMs = nowMs
+            lastSilentP2pSentAtMs = nowMs
 
             val reason = when {
                 previous == null -> "Nav started"
                 cue.isArrival -> "Arriving"
+                cue.alertType.isNotEmpty() -> cue.actionLabel
                 else -> "New turn"
             }
             return FilterDecision(
@@ -553,6 +591,7 @@ class NavFilterEngine(
                 )
             }
             lastForwardedAtMs = nowMs
+            lastSilentP2pSentAtMs = nowMs
             return FilterDecision(
                 shouldForward = true,
                 status = LogStatus.FORWARDED,
@@ -608,6 +647,7 @@ class NavFilterEngine(
         }
 
         lastForwardedAtMs = nowMs
+        lastSilentP2pSentAtMs = nowMs
         return FilterDecision(
             shouldForward = true,
             status = LogStatus.FORWARDED,
@@ -616,8 +656,27 @@ class NavFilterEngine(
         )
     }
 
+    /**
+     * Rate-limits silent (non-buzzing) Wear Engine P2P countdown updates to reduce
+     * Bluetooth wakeups and save battery on the Watch GT 6 during real drives.
+     */
+    fun shouldSendSilentP2pUpdate(
+        config: BridgeConfig,
+        nowMs: Long
+    ): Boolean {
+        if (!config.relayEnabled || !config.deliveryMode.usesP2p) return false
+        val intervalMs = config.p2pCountdownIntervalSeconds.coerceAtLeast(1) * 1_000L
+        val elapsed = if (lastSilentP2pSentAtMs == 0L) Long.MAX_VALUE else nowMs - lastSilentP2pSentAtMs
+        if (elapsed < intervalMs) return false
+        lastSilentP2pSentAtMs = nowMs
+        return true
+    }
+
     fun clearPackage(packageName: String) {
         stateByPackage.remove(packageName)
+        if (stateByPackage.isEmpty()) {
+            lastSilentP2pSentAtMs = 0L
+        }
     }
 
     fun hasPackage(packageName: String): Boolean = stateByPackage.containsKey(packageName)
@@ -627,5 +686,6 @@ class NavFilterEngine(
     fun reset() {
         stateByPackage.clear()
         lastForwardedAtMs = 0L
+        lastSilentP2pSentAtMs = 0L
     }
 }

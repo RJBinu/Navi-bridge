@@ -7,9 +7,11 @@ import com.huawei.wearengine.HiWear
 import com.huawei.wearengine.auth.AuthCallback
 import com.huawei.wearengine.auth.AuthClient
 import com.huawei.wearengine.auth.Permission
+import com.huawei.wearengine.device.Device
 import com.huawei.wearengine.device.DeviceClient
 import com.huawei.wearengine.p2p.Message
 import com.huawei.wearengine.p2p.P2pClient
+import com.huawei.wearengine.p2p.PingCallback
 import com.huawei.wearengine.p2p.SendCallback
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,29 @@ sealed interface WearConnectionStatus {
     data class Disconnected(val reason: String) : WearConnectionStatus
     data class PermissionPending(val message: String) : WearConnectionStatus
 }
+
+enum class DiagnosticStatus {
+    IDLE,
+    RUNNING,
+    OK,
+    WARN,
+    FAIL
+}
+
+data class DiagnosticCheck(
+    val status: DiagnosticStatus = DiagnosticStatus.IDLE,
+    val detail: String = ""
+)
+
+data class WearDiagnosticsResult(
+    val isRunning: Boolean = false,
+    val lastRunAtMs: Long? = null,
+    val peerPkgChecked: String = BridgeConfig.DEFAULT_WATCH_PEER_PKG,
+    val providerCheck: DiagnosticCheck = DiagnosticCheck(),
+    val authCheck: DiagnosticCheck = DiagnosticCheck(),
+    val watchCheck: DiagnosticCheck = DiagnosticCheck(),
+    val handshakeCheck: DiagnosticCheck = DiagnosticCheck()
+)
 
 /**
  * P2P sender helper that communicates with the Huawei Watch GT 6 companion app
@@ -51,6 +76,9 @@ class WearEngineSender(private val context: Context) {
 
     private val _lastSentPayload = MutableStateFlow<String?>(null)
     val lastSentPayload: StateFlow<String?> = _lastSentPayload.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow(WearDiagnosticsResult())
+    val diagnostics: StateFlow<WearDiagnosticsResult> = _diagnostics.asStateFlow()
 
     /**
      * Verifies Huawei Health's Wear Engine provider is visible and installed before invoking
@@ -344,6 +372,203 @@ class WearEngineSender(private val context: Context) {
         }
     }
 
+    /**
+     * Runs a live 4-step Wear Engine handshake check against Huawei Health,
+     * `DEVICE_MANAGER` authorization, bonded watch discovery, `isAppInstalled`,
+     * and `P2pClient.ping` targeting [peerPkg].
+     */
+    fun runHandshakeDiagnostics(
+        peerPkg: String = BridgeConfig.DEFAULT_WATCH_PEER_PKG,
+        peerFingerprint: String = ""
+    ) {
+        val cleanPkg = peerPkg.trim().ifBlank { BridgeConfig.DEFAULT_WATCH_PEER_PKG }
+        val cleanFp = normalizeFingerprint(peerFingerprint)
+        val now = System.currentTimeMillis()
+
+        _diagnostics.value = WearDiagnosticsResult(
+            isRunning = true,
+            lastRunAtMs = now,
+            peerPkgChecked = cleanPkg,
+            providerCheck = DiagnosticCheck(DiagnosticStatus.RUNNING, "Checking Huawei Health provider…"),
+            authCheck = DiagnosticCheck(),
+            watchCheck = DiagnosticCheck(),
+            handshakeCheck = DiagnosticCheck()
+        )
+
+        if (!isHuaweiHealthProviderAvailable()) {
+            _diagnostics.value = _diagnostics.value.copy(
+                isRunning = false,
+                providerCheck = DiagnosticCheck(DiagnosticStatus.FAIL, "Provider not found ($HUAWEI_HEALTH_PROVIDER)"),
+                authCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Skipped"),
+                watchCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Skipped"),
+                handshakeCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Skipped")
+            )
+            return
+        }
+
+        _diagnostics.value = _diagnostics.value.copy(
+            providerCheck = DiagnosticCheck(DiagnosticStatus.OK, "Huawei Health visible"),
+            authCheck = DiagnosticCheck(DiagnosticStatus.RUNNING, "Checking DEVICE_MANAGER…")
+        )
+
+        try {
+            authClient.checkPermission(Permission.DEVICE_MANAGER)
+                .addOnSuccessListener { granted ->
+                    val isGranted = granted == true
+                    _deviceManagerAuthorized.value = isGranted
+                    if (!isGranted) {
+                        _diagnostics.value = _diagnostics.value.copy(
+                            isRunning = false,
+                            authCheck = DiagnosticCheck(DiagnosticStatus.WARN, "Not authorized — tap Authorize Watch"),
+                            watchCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Waiting for auth"),
+                            handshakeCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Waiting for auth")
+                        )
+                        return@addOnSuccessListener
+                    }
+                    _diagnostics.value = _diagnostics.value.copy(
+                        authCheck = DiagnosticCheck(DiagnosticStatus.OK, "DEVICE_MANAGER granted"),
+                        watchCheck = DiagnosticCheck(DiagnosticStatus.RUNNING, "Querying paired watches…")
+                    )
+                    runWatchAndPingCheck(cleanPkg, cleanFp)
+                }
+                .addOnFailureListener { error ->
+                    _diagnostics.value = _diagnostics.value.copy(
+                        authCheck = DiagnosticCheck(
+                            DiagnosticStatus.WARN,
+                            error.message?.ifBlank { "Auth check failed — retrying watch query" }
+                                ?: "Auth check failed"
+                        ),
+                        watchCheck = DiagnosticCheck(DiagnosticStatus.RUNNING, "Querying paired watches…")
+                    )
+                    runWatchAndPingCheck(cleanPkg, cleanFp)
+                }
+        } catch (e: Exception) {
+            _diagnostics.value = _diagnostics.value.copy(
+                isRunning = false,
+                authCheck = DiagnosticCheck(
+                    DiagnosticStatus.FAIL,
+                    e.message?.ifBlank { "Auth API unavailable" } ?: "Auth API unavailable"
+                )
+            )
+        }
+    }
+
+    private fun runWatchAndPingCheck(cleanPkg: String, cleanFp: String) {
+        try {
+            deviceClient.bondedDevices
+                .addOnSuccessListener { devices ->
+                    val targetDevice = devices?.firstOrNull { it.isConnected }
+                        ?: devices?.firstOrNull()
+
+                    if (targetDevice == null) {
+                        _diagnostics.value = _diagnostics.value.copy(
+                            isRunning = false,
+                            watchCheck = DiagnosticCheck(DiagnosticStatus.WARN, "No paired watch in Huawei Health"),
+                            handshakeCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Skipped")
+                        )
+                        return@addOnSuccessListener
+                    }
+
+                    val deviceLabel = "${targetDevice.name ?: "Huawei Watch"} (${targetDevice.model ?: "GT"})"
+                    if (!targetDevice.isConnected) {
+                        _diagnostics.value = _diagnostics.value.copy(
+                            isRunning = false,
+                            watchCheck = DiagnosticCheck(DiagnosticStatus.WARN, "$deviceLabel disconnected"),
+                            handshakeCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Connect watch to ping")
+                        )
+                        return@addOnSuccessListener
+                    }
+
+                    _diagnostics.value = _diagnostics.value.copy(
+                        watchCheck = DiagnosticCheck(DiagnosticStatus.OK, "$deviceLabel connected"),
+                        handshakeCheck = DiagnosticCheck(DiagnosticStatus.RUNNING, "Pinging $cleanPkg…")
+                    )
+                    _status.value = WearConnectionStatus.Connected(
+                        deviceName = targetDevice.name ?: "Huawei Watch",
+                        model = targetDevice.model ?: "Watch GT"
+                    )
+                    verifyInstalledAndPing(targetDevice, cleanPkg, cleanFp)
+                }
+                .addOnFailureListener { error ->
+                    _diagnostics.value = _diagnostics.value.copy(
+                        isRunning = false,
+                        watchCheck = DiagnosticCheck(
+                            DiagnosticStatus.FAIL,
+                            error.message?.ifBlank { "Failed to read bonded devices" } ?: "Failed to read bonded devices"
+                        ),
+                        handshakeCheck = DiagnosticCheck(DiagnosticStatus.IDLE, "Skipped")
+                    )
+                }
+        } catch (e: Exception) {
+            _diagnostics.value = _diagnostics.value.copy(
+                isRunning = false,
+                watchCheck = DiagnosticCheck(
+                    DiagnosticStatus.FAIL,
+                    e.message?.ifBlank { "DeviceClient error" } ?: "DeviceClient error"
+                )
+            )
+        }
+    }
+
+    private fun verifyInstalledAndPing(targetDevice: Device, cleanPkg: String, cleanFp: String) {
+        try {
+            p2pClient.isAppInstalled(targetDevice, cleanPkg)
+                .addOnSuccessListener { installed ->
+                    if (installed == false) {
+                        _diagnostics.value = _diagnostics.value.copy(
+                            isRunning = false,
+                            handshakeCheck = DiagnosticCheck(
+                                DiagnosticStatus.WARN,
+                                "$cleanPkg not installed on watch"
+                            )
+                        )
+                    } else {
+                        performPingHandshake(targetDevice, cleanPkg, cleanFp)
+                    }
+                }
+                .addOnFailureListener {
+                    // Proceed to ping directly if isAppInstalled isn't supported on this watch firmware.
+                    performPingHandshake(targetDevice, cleanPkg, cleanFp)
+                }
+        } catch (_: Exception) {
+            performPingHandshake(targetDevice, cleanPkg, cleanFp)
+        }
+    }
+
+    private fun performPingHandshake(targetDevice: Device, cleanPkg: String, cleanFp: String) {
+        try {
+            p2pClient.setPeerPkgName(cleanPkg)
+            if (cleanFp.isNotEmpty()) {
+                p2pClient.setPeerFingerPrint(cleanFp)
+            }
+            p2pClient.ping(targetDevice, object : PingCallback {
+                override fun onPingResult(errCode: Int) {
+                    val (status, message) = interpretPingResult(errCode)
+                    _diagnostics.value = _diagnostics.value.copy(
+                        isRunning = false,
+                        handshakeCheck = DiagnosticCheck(status, message)
+                    )
+                }
+            }).addOnFailureListener { error ->
+                _diagnostics.value = _diagnostics.value.copy(
+                    isRunning = false,
+                    handshakeCheck = DiagnosticCheck(
+                        DiagnosticStatus.FAIL,
+                        error.message?.ifBlank { "Ping failed" } ?: "Ping failed"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            _diagnostics.value = _diagnostics.value.copy(
+                isRunning = false,
+                handshakeCheck = DiagnosticCheck(
+                    DiagnosticStatus.FAIL,
+                    e.message?.ifBlank { "Ping threw exception" } ?: "Ping threw exception"
+                )
+            )
+        }
+    }
+
     companion object {
         private const val TAG = "WearEngineSender"
         const val HUAWEI_HEALTH_PROVIDER = "com.huawei.healthcloud.health.provider"
@@ -353,6 +578,10 @@ class WearEngineSender(private val context: Context) {
         const val CODE_WATCH_APP_NOT_INSTALLED = 204
         const val CODE_COMM_FAIL = 206
         const val CODE_COMM_SUCCESS = 207
+
+        const val PING_APP_NOT_INSTALLED = 200
+        const val PING_APP_NOT_RUNNING = 201
+        const val PING_APP_RUNNING = 202
 
         /**
          * Huawei Wear Engine requires peer SHA-256 fingerprints without colons or spaces.
@@ -373,6 +602,15 @@ class WearEngineSender(private val context: Context) {
                 CODE_COMM_FAIL -> false to "Communication failed (206)"
                 CODE_P2P_OTHER_ERROR -> false to "P2P error (202)"
                 else -> false to "Code $resultCode"
+            }
+        }
+
+        fun interpretPingResult(errCode: Int): Pair<DiagnosticStatus, String> {
+            return when (errCode) {
+                PING_APP_RUNNING -> DiagnosticStatus.OK to "Handshake OK — watch app running (202)"
+                PING_APP_NOT_RUNNING -> DiagnosticStatus.WARN to "Installed, open watch app (201)"
+                PING_APP_NOT_INSTALLED -> DiagnosticStatus.WARN to "Watch app not installed (200)"
+                else -> DiagnosticStatus.FAIL to "Ping error ($errCode)"
             }
         }
     }

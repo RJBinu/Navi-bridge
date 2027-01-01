@@ -11,6 +11,7 @@ import com.example.BridgeConfig
 import com.example.BridgeStore
 import com.example.BuildConfig
 import com.example.DeliveryMode
+import com.example.DiagnosticsReport
 import com.example.InstallLaunchResult
 import com.example.LogStatus
 import com.example.NavListenerService
@@ -21,6 +22,7 @@ import com.example.RelayTileService
 import com.example.UpdateUiState
 import com.example.WatchCuePreview
 import com.example.WearConnectionStatus
+import com.example.WearDiagnosticsResult
 import com.example.WearEngineSender
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,7 +52,8 @@ data class MainUiState(
     val logs: List<NavLogEntry> = emptyList(),
     val lastCue: WatchCuePreview? = null,
     val packageInputError: String? = null,
-    val updateState: UpdateUiState = UpdateUiState.Idle
+    val updateState: UpdateUiState = UpdateUiState.Idle,
+    val wearDiagnostics: WearDiagnosticsResult = WearDiagnosticsResult()
 )
 
 sealed interface UiFeedbackEvent {
@@ -76,7 +79,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Triple("200 m • Turn left", "King Fahd Rd", "Google Maps"),
         Triple("100 m • Roundabout take the 2nd exit", "Al Olaya St", "Waze"),
         Triple("300 m • Use the right 2 lanes to take exit 14B toward Downtown", "I-95 North", "Google Maps"),
-        Triple("50 m • Slight right", "Prince Sultan Blvd", "Google Maps"),
+        Triple("400 m • Speed camera ahead", "King Fahd Rd", "Waze"),
+        Triple("250 m • Hazard reported ahead", "Corniche Rd", "Waze"),
         Triple("Now • Arrive at destination", "Kingdom Centre", "Waze")
     )
 
@@ -84,24 +88,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         BridgeStore.config,
         _permissions,
         BridgeStore.isListenerConnected,
-        combine(wearEngineSender.status, wearEngineSender.deviceManagerAuthorized, _updateState) { status, auth, upd ->
-            Triple(status, auth, upd)
+        combine(
+            wearEngineSender.status,
+            wearEngineSender.deviceManagerAuthorized,
+            _updateState,
+            wearEngineSender.diagnostics
+        ) { status, auth, upd, diag ->
+            Tuple4(status, auth, upd, diag)
         },
         combine(BridgeStore.logs, BridgeStore.lastCue, _packageInputError, wearEngineSender.lastSentPayload) { logs, cue, err, payload ->
             Tuple4(logs, cue, err, payload)
         }
-    ) { config, permissions, connected, wearTriple, tuple ->
+    ) { config, permissions, connected, wearTuple, tuple ->
         MainUiState(
             config = config,
             permissions = permissions,
             isListenerConnected = connected,
-            wearStatus = wearTriple.first,
-            wearPermissionGranted = wearTriple.second,
+            wearStatus = wearTuple.a,
+            wearPermissionGranted = wearTuple.b,
             lastSentWearPayload = tuple.d,
             logs = tuple.a,
             lastCue = tuple.b,
             packageInputError = tuple.c,
-            updateState = wearTriple.third
+            updateState = wearTuple.c,
+            wearDiagnostics = wearTuple.d
         )
     }.stateIn(
         scope = viewModelScope,
@@ -115,6 +125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         BridgeStore.init(application)
         NavNotifier.ensureChannel(application)
         refreshPermissions()
+        checkForUpdatesSilently()
     }
 
     fun refreshPermissions() {
@@ -168,8 +179,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         wearEngineSender.refreshDeviceStatus()
     }
 
+    fun runWearDiagnostics() {
+        val config = BridgeStore.config.value
+        wearEngineSender.runHandshakeDiagnostics(
+            peerPkg = config.wearEnginePeerPkg,
+            peerFingerprint = config.wearEnginePeerFingerprint
+        )
+    }
+
+    fun resetPeerPackageToDefault() {
+        val fp = BridgeStore.config.value.wearEnginePeerFingerprint
+        BridgeStore.setWearEnginePeerConfig(BridgeConfig.DEFAULT_WATCH_PEER_PKG, fp)
+        _events.tryEmit(UiFeedbackEvent.ShowMessage("Peer package reset to ${BridgeConfig.DEFAULT_WATCH_PEER_PKG}"))
+    }
+
     fun setCooldownSeconds(seconds: Int) {
         BridgeStore.setCooldownSeconds(seconds)
+    }
+
+    fun setP2pCountdownIntervalSeconds(seconds: Int) {
+        BridgeStore.setP2pCountdownIntervalSeconds(seconds)
     }
 
     fun toggleMilestone(meters: Int) {
@@ -295,6 +324,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearLogs() {
         BridgeStore.clearLogs()
+    }
+
+    fun buildDiagnosticsReport(): String {
+        val state = uiState.value
+        return DiagnosticsReport.build(
+            appVersion = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            packageId = BuildConfig.APPLICATION_ID,
+            config = state.config,
+            permissions = state.permissions,
+            isListenerConnected = state.isListenerConnected,
+            wearStatus = state.wearStatus,
+            wearDiagnostics = state.wearDiagnostics,
+            logs = state.logs
+        )
+    }
+
+    private fun checkForUpdatesSilently() {
+        viewModelScope.launch {
+            val result = AppUpdater.checkLatestRelease(
+                rawRepo = BridgeConfig.DEFAULT_UPDATE_REPO,
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+            // Keep silent when offline, errored, or already up to date; only badge if an update exists.
+            if (result is UpdateUiState.Available && _updateState.value is UpdateUiState.Idle) {
+                _updateState.value = result
+            }
+        }
     }
 
     fun checkForUpdates() {

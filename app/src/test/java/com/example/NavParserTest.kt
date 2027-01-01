@@ -223,4 +223,100 @@ class NavParserTest {
 
         assertEquals(DeliveryMode.P2P_ONLY, DeliveryMode.fromNameOrNull("p2p_only"))
     }
+
+    @Test
+    fun `parses Waze speed cameras police hazards road closures and traffic alerts`() {
+        val camera = NavParser.parse("400 m • Speed camera ahead", "King Fahd Rd")
+        assertEquals("◆", camera.arrow)
+        assertEquals("speed_camera", camera.alertType)
+        assertEquals("speed_camera", camera.toWearPayload(buzz = true).getString("alert"))
+
+        val redLight = NavParser.parse("200 m • Red light camera ahead", "Al Olaya St")
+        assertEquals("◆", redLight.arrow)
+        assertEquals("red_light_camera", redLight.alertType)
+
+        val police = NavParser.parse("300 m • Police reported ahead", "Highway 10")
+        assertEquals("◈", police.arrow)
+        assertEquals("police", police.alertType)
+
+        val hazard = NavParser.parse("250 m • Object on road ahead", "Corniche Rd")
+        assertEquals("▲", hazard.arrow)
+        assertEquals("hazard", hazard.alertType)
+
+        val closed = NavParser.parse("500 m • Road closed ahead", "Main St")
+        assertEquals("⊘", closed.arrow)
+        assertEquals("road_closed", closed.alertType)
+
+        val traffic = NavParser.parse("1.0 km • Heavy traffic ahead", "Ring Rd")
+        assertEquals("≡", traffic.arrow)
+        assertEquals("traffic", traffic.alertType)
+
+        // Street name containing "Police" should still parse as a turn, not a police alert.
+        val turnByPoliceStation = NavParser.parse("200 m • Turn left", "Police Station Rd")
+        assertEquals("↰", turnByPoliceStation.arrow)
+        assertEquals("", turnByPoliceStation.alertType)
+    }
+
+    @Test
+    fun `throttles silent P2P countdown ticks based on configured interval`() {
+        val engine = NavFilterEngine()
+        val config = BridgeConfig(
+            relayEnabled = true,
+            deliveryMode = DeliveryMode.BOTH,
+            p2pCountdownIntervalSeconds = 3
+        )
+        // Initial forwarded turn sets lastSilentP2pSentAtMs = 1_000L.
+        engine.evaluate(
+            BridgeConfig.PKG_GOOGLE_MAPS,
+            NavParser.parse("800 m • Turn left", "King Fahd Rd"),
+            config,
+            1_000L
+        )
+        assertFalse(engine.shouldSendSilentP2pUpdate(config, 2_500L))
+        assertFalse(engine.shouldSendSilentP2pUpdate(config, 3_999L))
+        assertTrue(engine.shouldSendSilentP2pUpdate(config, 4_000L))
+        assertFalse(engine.shouldSendSilentP2pUpdate(config, 6_000L))
+        assertTrue(engine.shouldSendSilentP2pUpdate(config, 7_000L))
+
+        val mirrorOnly = config.copy(deliveryMode = DeliveryMode.MIRROR_ONLY)
+        assertFalse(engine.shouldSendSilentP2pUpdate(mirrorOnly, 15_000L))
+    }
+
+    @Test
+    fun `builds plain-text diagnostics report with peer verification and logs`() {
+        val report = DiagnosticsReport.build(
+            appVersion = "1.0",
+            versionCode = 1,
+            packageId = "com.rj.navbridge.watch",
+            config = BridgeConfig(p2pCountdownIntervalSeconds = 4),
+            permissions = com.example.ui.PermissionStatus(
+                notificationAccessGranted = true,
+                postNotificationsGranted = true,
+                batteryOptimizationIgnored = false
+            ),
+            isListenerConnected = true,
+            wearStatus = WearConnectionStatus.Connected("Watch GT 6", "GT 6"),
+            wearDiagnostics = WearDiagnosticsResult(
+                providerCheck = DiagnosticCheck(DiagnosticStatus.OK, "Huawei Health visible"),
+                handshakeCheck = DiagnosticCheck(DiagnosticStatus.OK, "Handshake OK (202)")
+            ),
+            logs = listOf(
+                NavLogEntry(
+                    id = 1L,
+                    timestampMs = 1_700_000_000_000L,
+                    sourceLabel = "Waze",
+                    arrow = "◆",
+                    formattedTitle = "◆ 400m • Speed Camera",
+                    formattedBody = "King Fahd Rd",
+                    status = LogStatus.FORWARDED,
+                    reason = "Speed Camera"
+                )
+            ),
+            generatedAtMs = 1_700_000_000_000L
+        )
+        assertTrue(report.contains("com.rj.navbridge.watch (MATCH)"))
+        assertTrue(report.contains("Silent P2P interval: 4s"))
+        assertTrue(report.contains("Handshake OK (202)"))
+        assertTrue(report.contains("Speed Camera"))
+    }
 }

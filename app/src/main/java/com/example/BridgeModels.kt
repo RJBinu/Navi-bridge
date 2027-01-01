@@ -77,6 +77,7 @@ data class WatchCuePreview(
 data class BridgeConfig(
     val relayEnabled: Boolean = true,
     val cooldownSeconds: Int = DEFAULT_COOLDOWN_SECONDS,
+    val p2pCountdownIntervalSeconds: Int = DEFAULT_P2P_COUNTDOWN_INTERVAL_SECONDS,
     val enabledMilestones: Set<Int> = DEFAULT_MILESTONES,
     val immediateArrivalEnabled: Boolean = true,
     val autoClearOnEnd: Boolean = true,
@@ -91,6 +92,9 @@ data class BridgeConfig(
         const val DEFAULT_COOLDOWN_SECONDS = 5
         const val MIN_COOLDOWN_SECONDS = 0
         const val MAX_COOLDOWN_SECONDS = 20
+        const val DEFAULT_P2P_COUNTDOWN_INTERVAL_SECONDS = 3
+        const val MIN_P2P_COUNTDOWN_INTERVAL_SECONDS = 1
+        const val MAX_P2P_COUNTDOWN_INTERVAL_SECONDS = 10
         const val DEFAULT_WATCH_PEER_PKG = "com.rj.navbridge.watch"
         const val DEFAULT_UPDATE_REPO = "RJBinu/Navi-bridge"
 
