@@ -1,21 +1,26 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# NavBridge R8 / ProGuard optimization rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve Huawei Wear Engine SDK & HMS Task callbacks / AIDL Binder IPC interfaces
+-keep class com.huawei.wearengine.** { *; }
+-keep interface com.huawei.wearengine.** { *; }
+-keep class com.huawei.hmf.tasks.** { *; }
+-keep interface com.huawei.hmf.tasks.** { *; }
+-dontwarn com.huawei.wearengine.**
+-dontwarn com.huawei.hms.**
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep AndroidManifest-declared services and providers
+-keep class com.example.NavListenerService { *; }
+-keep class com.example.RelayTileService { *; }
+-keep class androidx.core.content.FileProvider { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Parcelable & Binder stubs used by Wear Engine IPC
+-keepclassmembers class * implements android.os.Parcelable {
+    public static final ** CREATOR;
+}
+-keepclassmembers class * implements android.os.IInterface { *; }
+
+# Strip verbose debug log calls in shrunk builds (errors/warnings preserved)
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}

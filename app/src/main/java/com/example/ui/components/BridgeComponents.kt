@@ -26,30 +26,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Watch
 import com.example.WearConnectionStatus
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -215,7 +198,7 @@ fun PermissionsStatusCard(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
+                    imageVector = AppIcons.ExpandMore,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -227,13 +210,13 @@ fun PermissionsStatusCard(
 
     SectionCard(
         title = stringResource(R.string.section_permissions),
-        icon = Icons.Rounded.Shield,
+        icon = AppIcons.Shield,
         modifier = modifier,
         trailing = if (allGranted) {
             {
                 IconButton(onClick = { manuallyExpanded = false }) {
                     Icon(
-                        imageVector = Icons.Rounded.ExpandLess,
+                        imageVector = AppIcons.ExpandLess,
                         contentDescription = "Collapse permissions"
                     )
                 }
@@ -254,9 +237,9 @@ fun PermissionsStatusCard(
                 stringResource(R.string.btn_grant)
             },
             icon = if (permissions.notificationAccessGranted) {
-                Icons.Rounded.NotificationsActive
+                AppIcons.NotificationsActive
             } else {
-                Icons.Outlined.NotificationsNone
+                AppIcons.NotificationsNone
             },
             buttonTag = "btn_notification_access",
             onActionClick = onOpenNotificationAccess
@@ -278,7 +261,7 @@ fun PermissionsStatusCard(
             } else {
                 stringResource(R.string.btn_grant)
             },
-            icon = Icons.Outlined.NotificationsActive,
+            icon = AppIcons.NotificationsActive,
             buttonTag = "btn_post_notifications",
             onActionClick = onRequestPostNotifications
         )
@@ -296,9 +279,9 @@ fun PermissionsStatusCard(
             missingLabel = stringResource(R.string.state_optimized),
             actionLabel = stringResource(R.string.btn_open),
             icon = if (permissions.batteryOptimizationIgnored) {
-                Icons.Outlined.BatteryChargingFull
+                AppIcons.BatteryChargingFull
             } else {
-                Icons.Rounded.BatteryAlert
+                AppIcons.BatteryAlert
             },
             isWarningWhenMissing = true,
             buttonTag = "btn_battery_optimization",
@@ -531,7 +514,7 @@ fun FilteringSettingsCard(
 ) {
     SectionCard(
         title = stringResource(R.string.section_filtering),
-        icon = Icons.Rounded.Tune,
+        icon = AppIcons.Tune,
         modifier = modifier,
         embedded = embedded
     ) {
@@ -799,7 +782,7 @@ fun MonitoredAppsCard(
 
     SectionCard(
         title = stringResource(R.string.section_apps),
-        icon = Icons.Rounded.Navigation,
+        icon = AppIcons.Navigation,
         modifier = modifier,
         embedded = embedded
     ) {
@@ -1010,7 +993,7 @@ fun LiveLogCard(
 
     SectionCard(
         title = stringResource(R.string.section_log),
-        icon = Icons.Rounded.History,
+        icon = AppIcons.History,
         modifier = modifier,
         embedded = embedded,
         trailing = {
@@ -1020,7 +1003,7 @@ fun LiveLogCard(
                     modifier = Modifier.testTag("copy_diagnostics_report_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
+                        imageVector = AppIcons.ContentCopy,
                         contentDescription = stringResource(R.string.btn_copy_report),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -1034,7 +1017,7 @@ fun LiveLogCard(
                             .testTag("clear_logs_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
+                            imageVector = AppIcons.DeleteOutline,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1060,7 +1043,7 @@ fun LiveLogCard(
                         .testTag("copy_diagnostics_report_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
+                        imageVector = AppIcons.ContentCopy,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1078,7 +1061,7 @@ fun LiveLogCard(
                             .testTag("clear_logs_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
+                            imageVector = AppIcons.DeleteOutline,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1100,7 +1083,7 @@ fun LiveLogCard(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FilterList,
+                    imageVector = AppIcons.FilterList,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(28.dp)
@@ -1300,7 +1283,7 @@ fun MagicOsBatteryTipCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Info,
+                        imageVector = Icons.Rounded.Info,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.size(18.dp)
@@ -1320,7 +1303,7 @@ fun MagicOsBatteryTipCard(
                     )
                 }
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (expanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
                     contentDescription = stringResource(R.string.cd_expand_tips),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1440,7 +1423,7 @@ fun WearEngineContent(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(
-                    imageVector = if (wearPermissionGranted == true) Icons.Rounded.CheckCircle else Icons.Rounded.Shield,
+                    imageVector = if (wearPermissionGranted == true) Icons.Rounded.CheckCircle else AppIcons.Shield,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -1495,7 +1478,7 @@ fun WearEngineContent(
                 )
             }
             Icon(
-                imageVector = if (showPeerConfig) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = if (showPeerConfig) AppIcons.ExpandLess else AppIcons.ExpandMore,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )

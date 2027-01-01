@@ -19,14 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -210,7 +205,7 @@ fun AppUpdatesCard(
 
     SectionCard(
         title = stringResource(R.string.section_updates),
-        icon = Icons.Rounded.SystemUpdate,
+        icon = AppIcons.SystemUpdate,
         modifier = modifier,
         embedded = embedded
     ) {
@@ -251,7 +246,7 @@ fun AppUpdatesCard(
                         .testTag("open_repo_releases_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        imageVector = AppIcons.OpenInNew,
                         contentDescription = stringResource(R.string.updates_btn_open_release),
                         modifier = Modifier.size(16.dp)
                     )
@@ -388,7 +383,7 @@ fun AppUpdatesCard(
                                         .testTag("download_update_btn")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Download,
+                                        imageVector = AppIcons.Download,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -405,7 +400,7 @@ fun AppUpdatesCard(
                                         .testTag("open_release_btn")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        imageVector = AppIcons.OpenInNew,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -502,7 +497,7 @@ fun AppUpdatesCard(
                                     .testTag("install_update_btn")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.InstallMobile,
+                                    imageVector = AppIcons.InstallMobile,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -516,7 +511,7 @@ fun AppUpdatesCard(
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        imageVector = AppIcons.OpenInNew,
                                         contentDescription = stringResource(R.string.updates_btn_open_release),
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -538,7 +533,7 @@ fun AppUpdatesCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
+                            imageVector = AppIcons.ErrorOutline,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.size(18.dp)

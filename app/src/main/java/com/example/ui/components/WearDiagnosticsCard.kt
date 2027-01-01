@@ -17,11 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,7 +89,7 @@ fun WearDiagnosticsCard(
 
     SectionCard(
         title = stringResource(R.string.section_wear_diagnostics),
-        icon = Icons.Rounded.NetworkCheck,
+        icon = AppIcons.NetworkCheck,
         modifier = modifier,
         trailing = {
             Surface(
@@ -129,7 +125,7 @@ fun WearDiagnosticsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = if (peerMatches) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                    imageVector = if (peerMatches) Icons.Rounded.CheckCircle else AppIcons.WarningAmber,
                     contentDescription = null,
                     tint = if (peerMatches) {
                         MaterialTheme.colorScheme.primary
@@ -308,7 +304,7 @@ private fun DiagnosticStepRow(
                 }
                 DiagnosticStatus.WARN -> {
                     Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
+                        imageVector = AppIcons.WarningAmber,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(18.dp)
@@ -316,7 +312,7 @@ private fun DiagnosticStepRow(
                 }
                 DiagnosticStatus.FAIL -> {
                     Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
+                        imageVector = AppIcons.ErrorOutline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(18.dp)
@@ -324,7 +320,7 @@ private fun DiagnosticStepRow(
                 }
                 DiagnosticStatus.IDLE -> {
                     Icon(
-                        imageVector = Icons.Rounded.RadioButtonUnchecked,
+                        imageVector = AppIcons.RadioButtonUnchecked,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(16.dp)

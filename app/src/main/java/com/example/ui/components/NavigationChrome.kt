@@ -24,10 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,8 +64,8 @@ enum class NavBridgeTab(
     val icon: ImageVector,
     val testTag: String
 ) {
-    HOME(R.string.tab_home, Icons.Rounded.Navigation, "tab_home"),
-    LOGS(R.string.tab_logs, Icons.Rounded.History, "tab_logs"),
+    HOME(R.string.tab_home, AppIcons.Navigation, "tab_home"),
+    LOGS(R.string.tab_logs, AppIcons.History, "tab_logs"),
     SETTINGS(R.string.tab_settings, Icons.Rounded.Settings, "tab_settings")
 }
 
@@ -366,7 +362,7 @@ fun ExpandableSettingsCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (expanded) AppIcons.ExpandLess else AppIcons.ExpandMore,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )

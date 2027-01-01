@@ -45,13 +45,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Watch
-import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
@@ -89,6 +84,7 @@ import com.example.ui.MainUiState
 import com.example.ui.MainViewModel
 import com.example.ui.UiFeedbackEvent
 import com.example.ui.components.AboutSummaryCard
+import com.example.ui.components.AppIcons
 import com.example.ui.components.AppUpdatesCard
 import com.example.ui.components.ExpandableSettingsCard
 import com.example.ui.components.FilteringSettingsCard
@@ -333,7 +329,7 @@ fun NavBridgeApp(
                                         ExpandableSettingsCard(
                                             title = stringResource(R.string.section_wear_engine),
                                             summary = wearSummary,
-                                            icon = Icons.Rounded.Watch,
+                                            icon = AppIcons.Watch,
                                             expanded = expandedSettingsSection == "watch",
                                             onToggle = { toggleSection("watch") },
                                             accentBadgeColor = if (wearNeedsAttention) {
@@ -363,7 +359,7 @@ fun NavBridgeApp(
                                         ExpandableSettingsCard(
                                             title = stringResource(R.string.section_alerts_filtering),
                                             summary = "${uiState.config.cooldownSeconds}s cooldown • ${uiState.config.p2pCountdownIntervalSeconds}s P2P • $autoClearLabel",
-                                            icon = Icons.Rounded.Tune,
+                                            icon = AppIcons.Tune,
                                             expanded = expandedSettingsSection == "filtering",
                                             onToggle = { toggleSection("filtering") },
                                             headerTag = "settings_filtering_header"
@@ -384,7 +380,7 @@ fun NavBridgeApp(
                                         ExpandableSettingsCard(
                                             title = stringResource(R.string.section_apps),
                                             summary = "$enabledAppsCount active • Maps, Waze & custom",
-                                            icon = Icons.Rounded.Navigation,
+                                            icon = AppIcons.Navigation,
                                             expanded = expandedSettingsSection == "apps",
                                             onToggle = { toggleSection("apps") },
                                             headerTag = "settings_apps_header"
@@ -405,7 +401,7 @@ fun NavBridgeApp(
                                         ExpandableSettingsCard(
                                             title = stringResource(R.string.section_tips_tile),
                                             summary = stringResource(R.string.tips_tile_summary),
-                                            icon = Icons.Outlined.BatteryChargingFull,
+                                            icon = AppIcons.BatteryChargingFull,
                                             expanded = expandedSettingsSection == "tips",
                                             onToggle = { toggleSection("tips") },
                                             headerTag = "settings_tips_header"
@@ -581,7 +577,7 @@ private fun NavBridgeHeader(
                 modifier = Modifier.testTag("tab_logs")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.History,
+                    imageVector = AppIcons.History,
                     contentDescription = stringResource(R.string.tab_logs),
                     tint = MaterialTheme.colorScheme.onBackground
                 )

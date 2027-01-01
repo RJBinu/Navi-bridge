@@ -57,8 +57,8 @@ jobs:
             echo "::warning::Signing SHA-1 ($ACTUAL_SHA1) does not match the pinned DEBUG_KEYSTORE_BASE64 key ($EXPECTED_SHA1). In-place APK updates over an existing install may fail."
           fi
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon --stacktrace
+      - name: Build Shrunk APK
+        run: ./gradlew assembleDebug -PshrinkApk=true -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon --stacktrace
 
       - name: Sign APK with full v1/v2/v3 schemes
         run: |

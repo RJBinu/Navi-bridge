@@ -1,8 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_nav_bridge_fg_1798525057086"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Watch dial outer ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,25 A29,29 0 1,1 53.99,25 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#E8F8F2" />
+
+    <!-- Dial quarter tick marks (12, 3, 6, 9 o'clock) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26.5 L54,31 M54,77 L54,81.5 M26.5,54 L31,54 M77,54 L81.5,54"
+        android:strokeWidth="1.8"
+        android:strokeColor="#E8F8F2"
+        android:strokeLineCap="square" />
+
+    <!-- Emerald forked navigation arrow: right diagonal branch -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,67 L54,54.5 L64,44.5"
+        android:strokeWidth="5.4"
+        android:strokeColor="#14E397"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#14E397"
+        android:pathData="M69.5,39 L67.2,51.2 L57.3,41.3 Z" />
+
+    <!-- Emerald forked navigation arrow: left curved branch -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,67 L54,57 Q54,51.5 48.5,51.5 L44.5,51.5"
+        android:strokeWidth="5.4"
+        android:strokeColor="#14E397"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#14E397"
+        android:pathData="M36.5,51.5 L46.2,44.8 L46.2,58.2 Z" />
+
+</vector>
